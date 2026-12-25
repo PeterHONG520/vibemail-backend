@@ -1,0 +1,119 @@
+import { gmail, gmail_v1 } from 'googleapis/build/src/apis/gmail';
+import { createClient } from '@supabase/supabase-js';
+import addressparser from 'nodemailer/lib/addressparser';
+import libmime from 'libmime';
+import { GmailAuth } from '../providers/gmail/auth';
+import { required } from '../providers/gmail/store';
+
+export type Raw = gmail_v1.Schema$Message;
+export type Users = gmail_v1.Resource$Users;
+export function mailbox<T>(id: string, work: (users: Users) => Promise<T>) {
+  return new GmailAuth().withClient(id, client => work(gmail({ version: 'v1', auth: client }).users));
+}
+
+export function headers(message: Raw, name: string) {
+  return (message.payload?.headers ?? []).flatMap(h =>
+    h.name?.toLowerCase() === name && h.value ? [h.value] : []);
+}
+
+export async function normalize(user: string, m: Raw, api: Users) {
+  const id = m.id;
+  if (!id || !m.threadId || !m.internalDate || !/^\d+$/.test(m.internalDate)) throw Error('INVALID_MESSAGE');
+  const body = new Map<string, string>();
+  async function visit(part: gmail_v1.Schema$MessagePart) {
+    const mime = part.mimeType?.toLowerCase() ?? '';
+    if (part.filename || mime === 'message/rfc822' || part.headers?.some(h =>
+      h.name?.toLowerCase() === 'content-disposition' && /^\s*attachment/i.test(h.value ?? ''))) return;
+    for (const child of part.parts ?? []) await visit(child);
+    if (!['text/plain', 'text/html'].includes(mime) || body.has(mime)) return;
+    let data = part.body?.data;
+    if (!data && part.body?.attachmentId) {
+      data = (await api.messages.attachments.get({
+        userId: 'me', messageId: m.id!, id: part.body.attachmentId,
+      })).data.data;
+    }
+    if (!data) return;
+    const content = part.headers?.find(h => h.name?.toLowerCase() === 'content-type')?.value;
+    const charset = content?.match(/charset\s*=\s*"?([^";\s]+)/i)?.[1] ?? 'utf-8';
+    try {
+      if (!/^[\w-]+={0,2}$/.test(data) || data.replace(/=/g, '').length % 4 === 1) throw Error();
+      body.set(mime, new TextDecoder(charset, { fatal: true }).decode(Buffer.from(data, 'base64url')));
+    } catch { console.warn('MIME_DECODE_FAILED'); }
+  }
+  if (m.payload) await visit(m.payload);
+  const labels = [...new Set(m.labelIds)].sort();
+  const from = headers(m, 'from')[0];
+  return {
+    user_id: user, gmail_message_id: id, thread_id: m.threadId,
+    from_header: from ? libmime.decodeWords(from) : null,
+    to_addresses: headers(m, 'to').flatMap(v => addressparser(v, { flatten: true }).map(a => a.address)),
+    subject: libmime.decodeWords(headers(m, 'subject')[0] ?? ''), snippet: m.snippet ?? '',
+    internal_date: new Date(Number(m.internalDate)).toISOString(), label_ids: labels,
+    is_read: !labels.includes('UNREAD'), is_starred: labels.includes('STARRED'),
+    body_plain: body.get('text/plain') ?? null, body_html: body.get('text/html') ?? null,
+    gmail_history_id: m.historyId ?? null, remote_deleted: false,
+  };
+}
+
+export type Row = Awaited<ReturnType<typeof normalize>>;
+export function database() {
+  return createClient(required('SUPABASE_URL'), required('SUPABASE_SERVICE_ROLE_KEY'),
+    { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+export async function saveMessage(row: Row, sent = false) {
+  const { error } = await database().from('messages').upsert({ ...row, ...(sent ? { sent_by_app: true } : {}) },
+    { onConflict: 'user_id,gmail_message_id' });
+  if (error) throw Error('STORAGE_UNAVAILABLE');
+}
+
+export async function full(api: Users, id: string) {
+  const { data } = await api.messages.get({ userId: 'me', id, format: 'full' });
+  if (data.id !== id) throw Error('INVALID_MESSAGE');
+  return data;
+}
+
+// H0 已由 Watch 保存。列表页令牌不能作为 History 游标。
+export async function snapshot(user: string, api: Users, save = saveMessage) {
+  const seen = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const { data }: { data: gmail_v1.Schema$ListMessagesResponse } = await api.messages.list({
+      userId: 'me', labelIds: ['INBOX'], maxResults: 50 - seen.size, pageToken,
+    });
+    for (const { id } of data.messages ?? []) {
+      if (!id) throw Error('INVALID_MESSAGE');
+      if (seen.has(id)) continue;
+      await save(await normalize(user, await full(api, id), api));
+      seen.add(id);
+      if (seen.size === 50) return 50;
+    }
+    pageToken = data.nextPageToken ?? undefined;
+  } while (pageToken);
+  return seen.size;
+}
+
+export const initialSync = (user: string) => mailbox(user, api => snapshot(user, api));
+
+export async function listMessages(user: string, options: {
+  limit?: number; label?: string; isRead?: boolean; isStarred?: boolean;
+  after?: { internalDate: string; id: string };
+} = {}, db = database()) {
+  const { limit = 20, label, isRead, isStarred, after } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error('INVALID_REQUEST');
+  let query = db.from('messages').select(
+    'id:gmail_message_id,threadId:thread_id,from:from_header,to:to_addresses,subject,snippet,internalDate:internal_date,labelIds:label_ids,isRead:is_read,isStarred:is_starred,sentByApp:sent_by_app,remoteDeleted:remote_deleted'
+  ).eq('user_id', user);
+  if (label) query = query.contains('label_ids', [label]);
+  if (isRead !== undefined) query = query.eq('is_read', isRead);
+  if (isStarred !== undefined) query = query.eq('is_starred', isStarred);
+  if (after) {
+    if (!/^[\w-]+$/.test(after.id)) throw Error('INVALID_CURSOR');
+    const time = new Date(after.internalDate).toISOString();
+    query = query.or(`internal_date.lt.${time},and(internal_date.eq.${time},gmail_message_id.lt.${after.id})`);
+  }
+  const { data, error } = await query.order('internal_date', { ascending: false })
+    .order('gmail_message_id', { ascending: false }).limit(limit + 1);
+  if (error) throw Error('STORAGE_UNAVAILABLE');
+  return { items: data.slice(0, limit), hasMore: data.length > limit };
+}
