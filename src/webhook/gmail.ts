@@ -1,6 +1,7 @@
+import { rpc } from '../db/rpc';
 import { auth, gmail_v1 } from 'googleapis/build/src/apis/gmail';
 import { required } from '../providers/gmail/store';
-import { database, full, mailbox, normalize, saveMessage, snapshot, Users } from '../sync';
+import { full, mailbox, normalize, saveMessage, snapshot, Users } from '../sync';
 
 type Notice = { subscription: string; messageId: string; emailAddress: string; historyId: string };
 export type Job = { user: string; checkpoint: string; lease: string };
@@ -16,12 +17,6 @@ type Queue = {
 };
 
 // 由 schema 会话实现事务边界。领取时按用户加租约，完成时校验租约和旧游标。
-export async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await database().rpc(name, args);
-  if (error) throw Error('STORAGE_UNAVAILABLE');
-  return data as T;
-}
-
 export const queue: Queue = {
   enqueue: notice => rpc('enqueue_gmail_notice', { notice }),
   claim: () => rpc('claim_gmail_job', {}),

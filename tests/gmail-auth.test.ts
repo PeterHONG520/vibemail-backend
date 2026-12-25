@@ -1,3 +1,4 @@
+import { ServiceError } from '../src/types/errors';
 import { randomBytes } from 'node:crypto';
 import { auth, gmail } from 'googleapis/build/src/apis/gmail';
 import { GmailAuth } from '../src/providers/gmail/auth';
@@ -100,4 +101,12 @@ test('自动刷新写回失败不能报告成功', async () => {
   await expect(f.service.withClient('internal', async client => {
     client.emit('tokens', { access_token: 'new-test', expiry_date: Date.now() + 300000 });
   })).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+});
+
+test('客户端保留投递结果未知错误，避免错误重试', async () => {
+  const f = await fixture();
+  await f.login();
+  await expect(f.service.withClient('internal', async () => {
+    throw new ServiceError('SEND_OUTCOME_UNKNOWN');
+  })).rejects.toMatchObject({ code: 'SEND_OUTCOME_UNKNOWN' });
 });

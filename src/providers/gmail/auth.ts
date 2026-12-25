@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { auth, gmail } from 'googleapis/build/src/apis/gmail';
 import type { LoginFlow, ProviderAuth, Subscription } from '../../types/provider';
+import { ServiceError } from '../../types/errors';
 import { Account, AuthError, required, Store, usersStore } from './store';
 
 const scope = 'https://www.googleapis.com/auth/gmail.modify';
@@ -39,7 +40,7 @@ async function googleCall<T>(run: () => Promise<T>, exchange = false): Promise<T
   try {
     return await run();
   } catch (error) {
-    if (error instanceof AuthError) throw error;
+    if (error instanceof AuthError || error instanceof ServiceError) throw error;
     const response = (error as { response?: { data?: { error?: string } } })?.response;
     if (response?.data?.error === 'invalid_grant') {
       throw new AuthError(exchange ? 'INVALID_GRANT' : 'GMAIL_REAUTH_REQUIRED');
