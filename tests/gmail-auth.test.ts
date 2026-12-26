@@ -53,7 +53,10 @@ async function fixture() {
     watchExpiry: () => watchExpiry };
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
 
 test('离线授权、加密存储、注册 Watch，重登保留进度与刷新令牌', async () => {
   const f = await fixture();
@@ -133,7 +136,8 @@ test.each([
   [300000, false], [60001, false], [60000, true], [59999, true],
 ] as const)('剩余 %i 毫秒时按阈值刷新并持久化', async (remaining, refresh) => {
   const now = Date.now();
-  jest.spyOn(Date, 'now').mockReturnValue(now);
+  // 客户端使用 new Date()，业务代码使用 Date.now()，两者须共享固定时间。
+  jest.useFakeTimers({ now });
   const f = await fixture();
   await f.login();
   f.account().token_expiry = new Date(now + remaining).toISOString();
