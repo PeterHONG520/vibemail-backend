@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>VibeMail · 获取 JWT</title>
+  <link rel="stylesheet" href="/login.css">
+  <script defer src="/login.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true">
+        <rect x="1" y="3" width="36" height="26" rx="6" fill="#21574d"/>
+        <path d="M3 7L17 18Q19 20 21 18L35 7" fill="none" stroke="#fffaf0" stroke-width="3"/>
+      </svg>VibeMail
+    </header>
+    <section aria-live="polite">
+      <h1 id="title">获取 API 令牌</h1>
+      <p id="info">用 Google 账号授权后，复制 JWT 到 Postman 的 jwt 变量。</p>
+    </section>
+    <a id="login" href="/api/v1/auth/google">使用 Google 登录</a>
+    <button id="copy" hidden>复制 JWT</button>
+    <p id="status" role="status"></p>
+    <textarea id="manual" aria-label="手动复制 JWT" readonly hidden autocomplete="off" spellcheck="false"></textarea>
+    <footer>JWT 可用于访问和发送邮件。请勿分享，用完后清空剪贴板并关闭此页。</footer>
+  </main>
+</body>
+</html>
