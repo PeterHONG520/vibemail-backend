@@ -14,7 +14,7 @@
 
 所有路径以 /api/v1 开头。HTTPS，UTF-8，JSON 键采用 camelCase。写入 JSON 须带 Content-Type: application/json。除 Google 回调及 Pub/Sub 标准信封允许额外提供方字段外，拒绝未知字段、重复参数、错误类型和未声明的 null。所有响应带 X-Request-Id 和 Cache-Control: no-store。时间为 UTC RFC 3339 毫秒字符串。ID 为非空不透明字符串，路径段须编码。
 
-列表、发送、读写状态仅接受 Authorization: Bearer <token>。后端固定 HS256，JWT_SECRET 为至少 32 字节随机密钥，校验签名、iss=vibemail、aud=vibemail-api、sub=内部用户 UUID、iat、exp 和用户有效性，有效期 1 小时。到期重新登录。禁止由客户端指定账户。所有查询、修改、任务、缓存和幂等记录均绑定用户，跨账户资源与不存在资源返回相同的 404。Supabase 特权密钥仅服务器持有，禁止匿名及前端直接读写。即使特权连接绕过 RLS，仓储也必须强制限定用户。
+列表、发送、读写状态仅接受 Authorization: Bearer <token>。后端固定 HS256，JWT_SECRET 为至少 32 字节随机密钥，校验签名、iss=vibemail、aud=vibemail-api、sub=内部用户 UUID、iat、exp 和用户有效性，有效期 10,000 小时。到期重新登录。禁止由客户端指定账户。所有查询、修改、任务、缓存和幂等记录均绑定用户，跨账户资源与不存在资源返回相同的 404。Supabase 特权密钥仅服务器持有，禁止匿名及前端直接读写。即使特权连接绕过 RLS，仓储也必须强制限定用户。
 
 ### 统一错误与重试
 
@@ -129,7 +129,7 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 ## 4. 辅助接口
 
 - **GET /api/v1/oauth/start** 无参数。生成独立随机 state、nonce、PKCE S256 和浏览器流程标识，有效 10 分钟。服务端保存绑定关系，设置 Secure、HttpOnly、SameSite=Lax、Path=/ 的流程 Cookie。302 空正文跳转 Google，请求 offline、openid、email 和 https://www.googleapis.com/auth/gmail.modify。缺失配置返回 500 OAUTH_CONFIG_ERROR。假设前端与 API 同站，跨源仅允许固定前端 Origin 携带凭证。
-- **POST /api/v1/oauth/token** 请求为 {"code":"一次性票据"}，必须携带原流程 Cookie 并通过前端 Origin 校验。票据使用 32 字节安全随机数，服务端仅存摘要，绑定用户、登录流程与浏览器，60 秒失效。校验和消费须原子完成，并发请求最多一份成功。200 返回 {"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":3600}，前两项为字符串，末项为整数秒。消费后清除 Cookie，前端立即清理 URL。400 INVALID_EXCHANGE_CODE 覆盖未知、过期及重放，403 FLOW_MISMATCH 覆盖来源或流程不符。不得返回 Google 令牌。
+- **POST /api/v1/oauth/token** 请求为 {"code":"一次性票据"}，必须携带原流程 Cookie 并通过前端 Origin 校验。票据使用 32 字节安全随机数，服务端仅存摘要，绑定用户、登录流程与浏览器，60 秒失效。校验和消费须原子完成，并发请求最多一份成功。200 返回 {"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":36000000}，前两项为字符串，末项为整数秒。消费后清除 Cookie，前端立即清理 URL。400 INVALID_EXCHANGE_CODE 覆盖未知、过期及重放，403 FLOW_MISMATCH 覆盖来源或流程不符。不得返回 Google 令牌。
 - **POST /api/v1/webhooks/gmail** 使用 [Pub/Sub 推送身份验证](https://cloud.google.com/pubsub/docs/authenticate-push-subscriptions)。独立校验 Bearer Google OIDC 签名、发行者、有效期、精确 audience、已验证服务账户邮箱白名单及订阅全名，拒绝业务 JWT。JSON 必含 subscription 字符串和 message 对象，后者含 messageId、data 字符串。data 按 Base64URL 解码为含 emailAddress 和 historyId 的 JSON，historyId 无损转为十进制字符串。仅按已验证且唯一的邮箱映射用户。持久化去重任务后返回 204 空正文，重复通知或已解绑邮箱也返回 204。400 INVALID_NOTIFICATION 表示格式错误，401 INVALID_PUSH_TOKEN 表示身份无效，403 UNTRUSTED_PUSH_SOURCE 表示来源不符，503 STORAGE_UNAVAILABLE 不确认投递，等待重试。
 - **GET /api/cron/renew-watch** 是仅供 Vercel Cron 调用的运维路由，不接受客户端 JWT。要求 `Authorization: Bearer <CRON_SECRET>`，缺失或不匹配时返回统一错误信封 `401 INVALID_TOKEN`。Vercel 计划为 `0 6 * * *`（UTC）。每次查询 `watch_expiry` 早于当前时间加 24 小时的用户，逐户用其已保存的 Gmail 授权调用 `users.watch` 和 `GOOGLE_PUBSUB_TOPIC`，成功后更新 `watch_expiry`，保留 `history_id`；单户失败不得阻止其他用户处理，存在失败时返回 `502 GMAIL_UNAVAILABLE`，以便运维发现并在下次计划重试。Gmail `users.watch` 响应只有 `historyId` 和 `expiration`，不含 resource ID，因此不得伪造或清空 `watch_resource_id`。
 

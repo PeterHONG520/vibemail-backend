@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { GmailAuth } from '../providers/gmail/auth';
 import { required } from '../providers/gmail/store';
 import { rpc } from '../db/rpc';
-import { Action, claims, fail, secret } from './core';
+import { Action, claims, fail, jwtLifetimeSeconds, secret } from './core';
 
 const digest = (code: string) => createHash('sha256').update(code).digest('hex');
 const cookie = (value: string, age: number) =>
@@ -55,6 +55,6 @@ export const token: Action = async ({ req, res, body, url }) => {
   const sub = await rpc<string | null>('consume_login_ticket', { digest: digest(body.code), browser: binding });
   if (!sub) fail('INVALID_EXCHANGE_CODE');
   res.setHeader('Set-Cookie', cookie('', 0));
-  return { accessToken: jwt.sign({ sub }, key, { ...claims, algorithm: 'HS256', expiresIn: 3600 }),
-    tokenType: 'Bearer', expiresIn: 3600 };
+  return { accessToken: jwt.sign({ sub }, key, { ...claims, algorithm: 'HS256', expiresIn: jwtLifetimeSeconds }),
+    tokenType: 'Bearer', expiresIn: jwtLifetimeSeconds };
 };

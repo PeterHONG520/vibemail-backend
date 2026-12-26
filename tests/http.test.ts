@@ -90,7 +90,23 @@ test('回调仅重定向一次性票据，再用原始 Cookie 交换 JWT', async
   db.mockResolvedValueOnce(user);
   const exchange = await request(token).post('/api/v1/oauth/token').set('Origin', location.origin)
     .set('Cookie', 'vm_flow=b').send({ code: location.searchParams.get('code') }).expect(200);
-  expect(jwt.verify(exchange.body.accessToken, secret, claims)).toMatchObject({ sub: user });
+  expect(exchange.body.expiresIn).toBe(36_000_000);
+  const payload = jwt.verify(exchange.body.accessToken, secret, claims);
+  expect(payload).toMatchObject({ sub: user });
+  if (typeof payload === 'string' || !payload.iat) throw Error('Missing iat');
+  expect(payload.exp).toBe(payload.iat + 36_000_000);
+  const auth = 'Bearer ' + exchange.body.accessToken;
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout'] });
+  try {
+    jest.setSystemTime((payload.iat + 35_999_999) * 1000);
+    jest.mocked(listMessages).mockResolvedValue({ items: [], hasMore: false });
+    await request(messages).get(path).set('Authorization', auth).expect(200);
+    jest.setSystemTime((payload.iat + 36_000_000) * 1000);
+    const expired = await request(messages).get(path).set('Authorization', auth).expect(401);
+    expect(expired.body.error.code).toBe('TOKEN_EXPIRED');
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('Google OAuth 新入口复用安全启动流程，并拒绝非 GET', async () => {

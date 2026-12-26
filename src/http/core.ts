@@ -13,6 +13,7 @@ export function secret() {
   if (!value || Buffer.byteLength(value) < 32) fail('OAUTH_CONFIG_ERROR');
   return value;
 }
+export const jwtLifetimeSeconds = 10_000 * 3600;
 export const claims = { issuer: 'vibemail', audience: 'vibemail-api' };
 async function authenticate(header?: string) {
   if (!header) fail('AUTH_REQUIRED');
@@ -20,11 +21,11 @@ async function authenticate(header?: string) {
   if (!token) fail('INVALID_TOKEN');
   const key = secret();
   let payload;
-  try { payload = jwt.verify(token, key, { ...claims, algorithms: ['HS256'], maxAge: '1h' }); }
+  try { payload = jwt.verify(token, key, { ...claims, algorithms: ['HS256'], maxAge: jwtLifetimeSeconds }); }
   catch (error) { fail(error instanceof jwt.TokenExpiredError ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN'); }
   if (typeof payload === 'string' || !payload.sub || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(payload.sub)
       || typeof payload.exp !== 'number' || typeof payload.iat !== 'number' ||
-      payload.iat > Date.now() / 1000 || payload.exp - payload.iat > 3600) fail('INVALID_TOKEN');
+      payload.iat > Date.now() / 1000 || payload.exp - payload.iat > jwtLifetimeSeconds) fail('INVALID_TOKEN');
   if (await rpc('is_active_user', { user_id: payload.sub }) !== true) fail('INVALID_TOKEN');
   return payload.sub;
 }
