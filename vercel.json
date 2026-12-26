@@ -1,0 +1,8 @@
+{
+  "buildCommand": "",
+  "rewrites": [
+    { "source": "/webhook/gmail", "destination": "/api/webhook/gmail" },
+    { "source": "/api/v1/webhooks/gmail", "destination": "/api/webhook/gmail" },
+    { "source": "/api/v1/oauth/callback", "destination": "/api/v1/auth/google/callback" }
+  ]
+}

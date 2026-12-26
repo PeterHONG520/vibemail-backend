@@ -97,5 +97,6 @@ export async function deliver(user: string, key: string, input: Input, api: User
 }
 
 export function sendMessage(user: string, key: string, input: Input) {
+  validate(key, input);
   return mailbox(user, api => deliver(user, key, input, api));
 }

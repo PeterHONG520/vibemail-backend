@@ -1,0 +1,3733 @@
+{
+  "info": {
+    "name": "VibeMail Engine · API v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "仅在隔离测试环境运行。发送和已读请求会修改测试邮箱。请先填写变量，使用同一流程的 Cookie、state 和授权码。fixture 指定模拟故障码，未设置时跳过依赖故障注入的请求。"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "jwt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expiredJwt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "origin",
+      "value": "http://localhost:3001",
+      "type": "string"
+    },
+    {
+      "key": "flow",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "state",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "googleCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticket",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "messageId",
+      "value": "18abc",
+      "type": "string"
+    },
+    {
+      "key": "recipient",
+      "value": "recipient@example.org",
+      "type": "string"
+    },
+    {
+      "key": "threadId",
+      "value": "18aaa",
+      "type": "string"
+    },
+    {
+      "key": "pushToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "subscription",
+      "value": "projects/test/subscriptions/gmail",
+      "type": "string"
+    },
+    {
+      "key": "pushData",
+      "value": "eyJlbWFpbEFkZHJlc3MiOiJhQGV4YW1wbGUub3JnIiwiaGlzdG9yeUlkIjoiMTAifQ==",
+      "type": "string"
+    },
+    {
+      "key": "fixture",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "{{$guid}}",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "开始授权",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([302]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start?unknown=1",
+            "header": [],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "OAUTH_CONFIG_ERROR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/oauth/start",
+            "header": [],
+            "description": "仅在模拟环境预置 OAUTH_CONFIG_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"OAUTH_CONFIG_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"OAUTH_CONFIG_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Google OAuth 回调",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([302]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}&error=access_denied",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_STATE",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_STATE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_GRANT",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code=invalid",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_GRANT\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_IDENTITY",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 INVALID_IDENTITY 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_IDENTITY\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INVALID_IDENTITY\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "ACCESS_DENIED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&error=access_denied",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"ACCESS_DENIED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INSUFFICIENT_SCOPE",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 INSUFFICIENT_SCOPE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INSUFFICIENT_SCOPE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INSUFFICIENT_SCOPE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "REFRESH_TOKEN_REQUIRED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 REFRESH_TOKEN_REQUIRED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"REFRESH_TOKEN_REQUIRED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"REFRESH_TOKEN_REQUIRED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "OAUTH_UPSTREAM_ERROR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 OAUTH_UPSTREAM_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([502]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"OAUTH_UPSTREAM_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"OAUTH_UPSTREAM_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "TOKEN_PROTECTION_FAILED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/auth/google/callback?state={{state}}&code={{googleCode}}",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 TOKEN_PROTECTION_FAILED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"TOKEN_PROTECTION_FAILED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"TOKEN_PROTECTION_FAILED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "交换登录票据",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "[]"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "PAYLOAD_TOO_LARGE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": \"{{oversize}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([413]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"PAYLOAD_TOO_LARGE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"oversize\",\"x\".repeat(1048577));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "UNSUPPORTED_MEDIA_TYPE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([415]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNSUPPORTED_MEDIA_TYPE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_EXCHANGE_CODE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"invalid\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_EXCHANGE_CODE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "FLOW_MISMATCH",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/oauth/token",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "vm_flow={{flow}}"
+              },
+              {
+                "key": "Origin",
+                "value": "https://wrong.example.org"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{ticket}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"FLOW_MISMATCH\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "消息列表",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20&unknown=1",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_CURSOR",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20&cursor=invalid",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_CURSOR\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "AUTH_REQUIRED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"AUTH_REQUIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_TOKEN",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_TOKEN\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "TOKEN_EXPIRED",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages?limit=20",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{expiredJwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"TOKEN_EXPIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "发送消息",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([201, 202]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "PAYLOAD_TOO_LARGE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": \"{{oversize}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([413]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"PAYLOAD_TOO_LARGE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"oversize\",\"x\".repeat(1048577));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "UNSUPPORTED_MEDIA_TYPE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([415]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNSUPPORTED_MEDIA_TYPE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_RECIPIENT",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"invalid\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_RECIPIENT\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_IDEMPOTENCY_KEY",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_IDEMPOTENCY_KEY\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "THREAD_NOT_FOUND",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 THREAD_NOT_FOUND 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\",\n  \"threadId\": \"{{threadId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([404]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"THREAD_NOT_FOUND\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"THREAD_NOT_FOUND\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "THREAD_MISMATCH",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 THREAD_MISMATCH 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\",\n  \"threadId\": \"{{threadId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([422]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"THREAD_MISMATCH\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"THREAD_MISMATCH\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "IDEMPOTENCY_CONFLICT",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 IDEMPOTENCY_CONFLICT 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([409]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"IDEMPOTENCY_CONFLICT\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"IDEMPOTENCY_CONFLICT\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "SEND_IN_PROGRESS",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 SEND_IN_PROGRESS 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([409]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"SEND_IN_PROGRESS\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"SEND_IN_PROGRESS\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "MESSAGE_REJECTED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 MESSAGE_REJECTED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([422]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"MESSAGE_REJECTED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"MESSAGE_REJECTED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "SEND_OUTCOME_UNKNOWN",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 SEND_OUTCOME_UNKNOWN 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([504]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"SEND_OUTCOME_UNKNOWN\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"SEND_OUTCOME_UNKNOWN\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "AUTH_REQUIRED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"AUTH_REQUIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_TOKEN",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_TOKEN\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "TOKEN_EXPIRED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{expiredJwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"TOKEN_EXPIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_REAUTH_REQUIRED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_REAUTH_REQUIRED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_REAUTH_REQUIRED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_REAUTH_REQUIRED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_FORBIDDEN",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_FORBIDDEN 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_FORBIDDEN\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_FORBIDDEN\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_RATE_LIMITED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_UNAVAILABLE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([502]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "修改已读状态",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": \"false\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "PAYLOAD_TOO_LARGE",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": \"{{oversize}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([413]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"PAYLOAD_TOO_LARGE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"oversize\",\"x\".repeat(1048577));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "UNSUPPORTED_MEDIA_TYPE",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([415]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNSUPPORTED_MEDIA_TYPE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "MESSAGE_NOT_FOUND",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/missing",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([404]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"MESSAGE_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "MODIFY_OUTCOME_UNKNOWN",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 MODIFY_OUTCOME_UNKNOWN 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([502]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"MODIFY_OUTCOME_UNKNOWN\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"MODIFY_OUTCOME_UNKNOWN\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "AUTH_REQUIRED",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"AUTH_REQUIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_TOKEN",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_TOKEN\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "TOKEN_EXPIRED",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{expiredJwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"TOKEN_EXPIRED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_REAUTH_REQUIRED",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_REAUTH_REQUIRED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_REAUTH_REQUIRED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_REAUTH_REQUIRED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_FORBIDDEN",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_FORBIDDEN 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_FORBIDDEN\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_FORBIDDEN\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_RATE_LIMITED",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "GMAIL_UNAVAILABLE",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 GMAIL_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([502]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"GMAIL_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"GMAIL_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Gmail 推送",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([204]));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "[]"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_REQUEST\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "METHOD_NOT_ALLOWED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([405]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"METHOD_NOT_ALLOWED\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "PAYLOAD_TOO_LARGE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": \"{{oversize}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([413]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"PAYLOAD_TOO_LARGE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"oversize\",\"x\".repeat(1048577));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "UNSUPPORTED_MEDIA_TYPE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([415]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNSUPPORTED_MEDIA_TYPE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "RATE_LIMITED",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 RATE_LIMITED 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([429]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"RATE_LIMITED\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"RATE_LIMITED\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INTERNAL_ERROR",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 INTERNAL_ERROR 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([500]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INTERNAL_ERROR\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"INTERNAL_ERROR\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "STORAGE_UNAVAILABLE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "仅在模拟环境预置 STORAGE_UNAVAILABLE 后设置 fixture 为该码。重复发送用例使用固定 idempotencyKey。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([503]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"STORAGE_UNAVAILABLE\"));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"fixture\") !== \"STORAGE_UNAVAILABLE\") pm.execution.skipRequest();"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_NOTIFICATION",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_NOTIFICATION\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "INVALID_PUSH_TOKEN",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"{{subscription}}\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_PUSH_TOKEN\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "UNTRUSTED_PUSH_SOURCE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/webhook/gmail",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pushToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscription\": \"projects/other/subscriptions/wrong\",\n  \"message\": {\n    \"messageId\": \"12345\",\n    \"data\": \"{{pushData}}\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP\", () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test(\"错误码\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNTRUSTED_PUSH_SOURCE\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ]
+    }
+  ]
+}

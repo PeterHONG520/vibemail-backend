@@ -1,0 +1,54 @@
+import { createHash, randomBytes } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { GmailAuth } from '../providers/gmail/auth';
+import { required } from '../providers/gmail/store';
+import { rpc } from '../db/rpc';
+import { Action, claims, fail, secret } from './core';
+
+const digest = (code: string) => createHash('sha256').update(code).digest('hex');
+const cookie = (value: string, age: number) =>
+  `vm_flow=${value}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}`;
+const browser = (header = '') => /(?:^|;\s*)vm_flow=([\w-]+)(?:;|$)/.exec(header)?.[1] ?? '';
+
+export const start: Action = async ({ url, res }) => {
+  if (url.search) fail();
+  const login = await new GmailAuth().initiateOAuth();
+  await rpc('save_login_flow', { flow: login.flow });
+  res.setHeader('Set-Cookie', cookie(login.flow.browser, 600));
+  res.setHeader('Location', login.url);
+  res.statusCode = 302;
+};
+
+export const callback: Action = async ({ req, res, url }) => {
+  const q = url.searchParams;
+  const state = q.get('state');
+  const binding = browser(req.headers.cookie);
+  if (!state || !binding || q.getAll('state').length !== 1) fail('INVALID_STATE');
+  if (q.has('error') === q.has('code') || q.getAll('error').length + q.getAll('code').length !== 1) fail();
+  const location = new URL('/oauth/callback', required('FRONTEND_URL'));
+  const user = await new GmailAuth().callback({
+    state, browser: binding, code: q.get('code') ?? undefined, error: q.get('error') ?? undefined,
+  }, (state, browser) => rpc('consume_login_flow', { state, browser }));
+  const code = randomBytes(32).toString('base64url');
+  await rpc('issue_ticket_and_queue_initial_sync', {
+    user_id: user, state, browser: binding, digest: digest(code), ttl_seconds: 60,
+  });
+  location.searchParams.set('code', code);
+  res.setHeader('Location', location.href);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.statusCode = 302;
+};
+
+export const token: Action = async ({ req, res, body, url }) => {
+  const binding = browser(req.headers.cookie);
+  if (!binding || req.headers.origin !== new URL(required('FRONTEND_URL')).origin) fail('FLOW_MISMATCH');
+  if (url.search || Object.keys(body).length !== 1 || typeof body.code !== 'string' || !body.code) {
+    fail('INVALID_EXCHANGE_CODE');
+  }
+  const key = secret();
+  const sub = await rpc<string | null>('consume_login_ticket', { digest: digest(body.code), browser: binding });
+  if (!sub) fail('INVALID_EXCHANGE_CODE');
+  res.setHeader('Set-Cookie', cookie('', 0));
+  return { accessToken: jwt.sign({ sub }, key, { ...claims, algorithm: 'HS256', expiresIn: 3600 }),
+    tokenType: 'Bearer', expiresIn: 3600 };
+};
