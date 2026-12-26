@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import messages from '../api/v1/messages/index';
 import read from '../api/v1/messages/[id]';
 import callback from '../api/v1/auth/google/callback';
+import googleStart from '../api/v1/auth/google/index';
 import webhook from '../api/webhook/gmail';
 import token from '../api/v1/oauth/token';
 import { rpc } from '../src/db/rpc';
@@ -90,6 +91,21 @@ test('回调仅重定向一次性票据，再用原始 Cookie 交换 JWT', async
   const exchange = await request(token).post('/api/v1/oauth/token').set('Origin', location.origin)
     .set('Cookie', 'vm_flow=b').send({ code: location.searchParams.get('code') }).expect(200);
   expect(jwt.verify(exchange.body.accessToken, secret, claims)).toMatchObject({ sub: user });
+});
+
+test('Google OAuth 新入口复用安全启动流程，并拒绝非 GET', async () => {
+  await request(googleStart).post('/api/v1/auth/google').expect(405);
+  jest.mocked(GmailAuth.prototype.initiateOAuth).mockResolvedValue({
+    url: 'https://accounts.google.com/o/oauth2/v2/auth?state=one-time',
+    flow: { state: 'state', browser: 'browser', nonce: 'nonce', verifier: 'verifier', expiresAt: Date.now() + 600000 },
+  });
+  const response = await request(googleStart).get('/api/v1/auth/google').expect(302);
+  expect(response.headers.location).toContain('accounts.google.com');
+  expect(response.headers['set-cookie'][0]).toContain('vm_flow=browser');
+  expect(db).toHaveBeenCalledWith('save_login_flow', { flow: expect.objectContaining({ state: 'state' }) });
+  jest.mocked(GmailAuth.prototype.initiateOAuth).mockRejectedValueOnce(Error('OAUTH_CONFIG_ERROR'));
+  const failed = await request(googleStart).get('/api/v1/auth/google').expect(500);
+  expect(failed.body.error.code).toBe('OAUTH_CONFIG_ERROR');
 });
 
 test('Webhook 使用独立认证，拒绝无令牌请求', async () => {
