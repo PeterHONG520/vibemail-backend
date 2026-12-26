@@ -4,6 +4,7 @@ import addressparser from 'nodemailer/lib/addressparser';
 import libmime from 'libmime';
 import { GmailAuth } from '../providers/gmail/auth';
 import { required } from '../providers/gmail/store';
+import { rpc } from '../db/rpc';
 
 export type Raw = gmail_v1.Schema$Message;
 export type Users = gmail_v1.Resource$Users;
@@ -61,11 +62,19 @@ export function database() {
     { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-export async function saveMessage(row: Row, sent = false) {
-  const { error } = await database().from('messages').upsert({ ...row, ...(sent ? { sent_by_app: true } : {}) },
-    { onConflict: 'user_id,gmail_message_id' });
-  if (error) throw Error('STORAGE_UNAVAILABLE');
+export async function upsertMessage(row: Row, sent = false) {
+  await rpc('upsert_message', {
+    user_id: row.user_id,
+    message: {
+      ...row,
+      from_address: row.from_header,
+      to_address: row.to_addresses,
+      ...(sent ? { sent_by_app: true } : {}),
+    },
+  });
 }
+
+export const saveMessage = upsertMessage;
 
 export async function full(api: Users, id: string) {
   const { data } = await api.messages.get({ userId: 'me', id, format: 'full' });
@@ -74,7 +83,7 @@ export async function full(api: Users, id: string) {
 }
 
 // H0 已由 Watch 保存。列表页令牌不能作为 History 游标。
-export async function snapshot(user: string, api: Users, save = saveMessage) {
+export async function snapshot(user: string, api: Users, save = upsertMessage) {
   const seen = new Set<string>();
   let pageToken: string | undefined;
   do {
@@ -94,6 +103,10 @@ export async function snapshot(user: string, api: Users, save = saveMessage) {
 }
 
 export const initialSync = (user: string) => mailbox(user, api => snapshot(user, api));
+
+export async function updateHistoryId(user: string, historyId: string) {
+  await rpc('update_history_id', { user_id: user, history_id: historyId });
+}
 
 export async function listMessages(user: string, options: {
   limit?: number; label?: string; isRead?: boolean; isStarred?: boolean;
