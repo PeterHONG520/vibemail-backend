@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { auth, gmail } from 'googleapis/build/src/apis/gmail';
+import { auth, gmail, gmail_v1 } from 'googleapis/build/src/apis/gmail';
 import type { LoginFlow, ProviderAuth, Subscription } from '../../types/provider';
 import { ServiceError } from '../../types/errors';
 import { Account, AuthError, required, Store, usersStore } from './store';
@@ -162,20 +162,25 @@ export class GmailAuth implements ProviderAuth {
   }
 
   async watch(id: string): Promise<Subscription> {
-    const data = await this.withClient(id, async client => (
-      await gmail({ version: 'v1', auth: client }).users.watch({
-        userId: 'me', requestBody: { topicName: required('GOOGLE_PUBSUB_TOPIC') },
-      })
-    ).data);
-    const expiry = Number(data.expiration);
-    if (!data.historyId || !/^\d+$/.test(data.historyId) || !Number.isSafeInteger(expiry) ||
-        expiry <= Date.now() || expiry > 8640000000000000) throw new AuthError('OAUTH_UPSTREAM_ERROR');
-    const expiresAt = new Date(expiry).toISOString();
+    const { cursor, expiresAt } = await this.withClient(id, client =>
+      registerWatch(gmail({ version: 'v1', auth: client }).users));
     const row = await this.store.find('id', id);
     if (!row) throw new AuthError('STORAGE_UNAVAILABLE');
-    await this.store.saveWatch(id, expiresAt, row.history_id === null ? data.historyId : null);
-    return { cursor: data.historyId, expiresAt };
+    await this.store.saveWatch(id, expiresAt, row.history_id === null ? cursor : null);
+    return { cursor, expiresAt };
   }
 
   renewWatch(id: string) { return this.watch(id); }
+}
+
+// 恢复流程已持有当前用户的客户端，避免嵌套获取同一用户的串行锁。
+export async function registerWatch(api: gmail_v1.Resource$Users): Promise<Subscription> {
+  const { data } = await api.watch({
+    userId: 'me', requestBody: { topicName: required('GOOGLE_PUBSUB_TOPIC') },
+  });
+  const expiry = Number(data.expiration);
+  if (!data.historyId || !/^\d+$/.test(data.historyId) || !Number.isSafeInteger(expiry) ||
+      expiry <= Date.now() || expiry > 8640000000000000) throw new AuthError('OAUTH_UPSTREAM_ERROR');
+  const expiresAt = new Date(expiry).toISOString();
+  return { cursor: data.historyId, expiresAt };
 }
