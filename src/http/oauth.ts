@@ -1,3 +1,4 @@
+import type { LoginFlow } from '../types/provider';
 import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { GmailAuth } from '../providers/gmail/auth';
@@ -19,7 +20,7 @@ export const start: Action = async ({ url, res }) => {
   res.statusCode = 302;
 };
 
-export const callback: Action = async ({ req, res, url }) => {
+export const callback: Action = async ({ req, res, url, disableRetry }) => {
   const q = url.searchParams;
   const state = q.get('state');
   const binding = browser(req.headers.cookie);
@@ -28,7 +29,12 @@ export const callback: Action = async ({ req, res, url }) => {
   const location = new URL('/oauth/callback', required('FRONTEND_URL'));
   const user = await new GmailAuth().callback({
     state, browser: binding, code: q.get('code') ?? undefined, error: q.get('error') ?? undefined,
-  }, (state, browser) => rpc('consume_login_flow', { state, browser }));
+  }, async (state, browser) => {
+    const flow = await rpc<LoginFlow | null>('consume_login_flow', { state, browser });
+    // state 只能消费一次，后续失败必须重新发起登录。
+    if (flow) disableRetry();
+    return flow;
+  });
   const code = randomBytes(32).toString('base64url');
   await rpc('issue_ticket_and_queue_initial_sync', {
     user_id: user, state, browser: binding, digest: digest(code), ttl_seconds: 60,
