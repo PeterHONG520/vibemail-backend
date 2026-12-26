@@ -128,3 +128,42 @@ test('客户端保留投递结果未知错误，避免错误重试', async () =>
     throw new ServiceError('SEND_OUTCOME_UNKNOWN');
   })).rejects.toMatchObject({ code: 'SEND_OUTCOME_UNKNOWN' });
 });
+
+test.each([
+  [300000, false], [60001, false], [60000, true], [59999, true],
+] as const)('剩余 %i 毫秒时按阈值刷新并持久化', async (remaining, refresh) => {
+  const now = Date.now();
+  jest.spyOn(Date, 'now').mockReturnValue(now);
+  const f = await fixture();
+  await f.login();
+  f.account().token_expiry = new Date(now + remaining).toISOString();
+  const previous = f.account().access_token;
+  const save = jest.spyOn(f.store, 'updateUserTokens');
+  await f.service.withClient('internal', async client => {
+    // 仅替换令牌端点的网络传输，让官方客户端判断是否到期并触发事件。
+    const exchange = jest.fn().mockResolvedValue({
+      data: { access_token: 'renewed-test', expires_in: 3600, token_type: 'Bearer' },
+    });
+    client.transporter.request = exchange;
+    const headers = await client.getRequestHeaders();
+    expect(headers.get('authorization')).toBe(refresh ? 'Bearer renewed-test' : 'Bearer access-test');
+    expect(exchange).toHaveBeenCalledTimes(refresh ? 1 : 0);
+  });
+  expect(save).toHaveBeenCalledTimes(refresh ? 1 : 0);
+  expect(f.account().access_token === previous).toBe(!refresh);
+  expect(JSON.stringify(f.account())).not.toContain('renewed-test');
+  await f.service.withClient('internal', async client => {
+    expect(client.credentials.access_token).toBe(refresh ? 'renewed-test' : 'access-test');
+    expect(client.credentials.refresh_token).toBe('refresh-test');
+  });
+});
+
+test('nonce 不匹配时拒绝登录且不写入账户', async () => {
+  const f = await fixture();
+  const save = jest.spyOn(f.store, 'save');
+  await expect(f.service.callback({ ...f.flow, code: 'code' }, async () => ({
+    ...f.flow, nonce: 'different',
+  }))).rejects.toMatchObject({ code: 'INVALID_IDENTITY' });
+  expect(save).not.toHaveBeenCalled();
+  expect(f.watch).not.toHaveBeenCalled();
+});
