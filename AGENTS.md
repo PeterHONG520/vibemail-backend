@@ -42,8 +42,8 @@ Node.js 20、TypeScript 严格模式、`googleapis`、Supabase JS 客户端（`@
 
 - `npm ci` 按锁文件安装依赖。
 - `npm run typecheck` 检查 TypeScript 类型，不生成文件。
-- `npx tsc` 将源码编译到 `dist/`。当前 `rootDir` 指向 `src/`，添加接口入口前需调整配置，使其也能覆盖同级的 `api/` 目录。
-- `npm test -- --runInBand` 串行运行 Jest 测试。在命令末尾追加 `tests/environment.test.ts` 可单独运行该套件。
+- `npm run build` 将 `src/` 与 `api/` 编译到 `dist/`，对应配置使用仓库根目录作为 `rootDir`。
+- `npm test` 串行运行 Jest 测试。在命令末尾追加 `-- tests/environment.test.ts` 可单独运行该套件。
 - `npx vercel dev` 在接口实现后启动本地预览。
 
 ## 编码约定
@@ -70,3 +70,9 @@ Node.js 20、TypeScript 严格模式、`googleapis`、Supabase JS 客户端（`@
 ## 安全与配置
 
 参照 `.env.example` 配置本地环境，将密钥保存在 Git 忽略的 `.env` 文件中。禁止提交凭据。日志和合并请求的验证材料中不得包含令牌、邮箱地址或邮件正文。
+
+## 部署后验证
+
+启用 Vercel 与 GitHub 的部署状态同步，在 GitHub Actions Secrets 中设置 `VIBEMAIL_PRODUCTION_URL`（生产站点的 HTTPS 根地址，不含路径）。当 `vercel[bot]` 报告 `Production` 部署成功时，`.github/workflows/post-deploy.yml` 自动验证匿名消息列表返回 401 和 `AUTH_REQUIRED`，并检查 OAuth 入口是否重定向至 Google。检查不跟随跳转，不需要账户令牌。
+
+在 Actions 中核对部署提交和验证结果。检查失败时查看对应步骤，禁止将跳过的任务视为通过。该检查只验证生产域名上的公开行为，不能替代真实账户验收。若需外部触发，由已有 CI 或服务接收并验证 Webhook，相关 URL 和令牌仅存入 CI Secrets。

@@ -1,0 +1,42 @@
+name: Verify VibeMail production
+on: deployment_status
+permissions: {}
+
+jobs:
+  smoke:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production' &&
+      github.event.deployment_status.creator.login == 'vercel[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify OAuth redirect and authentication boundary
+        env:
+          BASE_URL: ${{ secrets.VIBEMAIL_PRODUCTION_URL }}
+        run: |
+          node --input-type=module <<'JS'
+          function check(ok, message) {
+            if (!ok) throw new Error(message);
+          }
+          check(/^https:\/\/[a-z0-9.-]+\/?$/i.test(process.env.BASE_URL ?? ''),
+            'Configure VIBEMAIL_PRODUCTION_URL as an HTTPS origin');
+          async function probe(path) {
+            try {
+              return await fetch(new URL(path, process.env.BASE_URL), {
+                redirect: 'manual', signal: AbortSignal.timeout(15000)
+              });
+            } catch {
+              throw new Error('Request failed for ' + path);
+            }
+          }
+          const messages = await probe('/api/v1/messages');
+          const body = await messages.json().catch(() => null);
+          check(messages.status === 401 && body?.error?.code === 'AUTH_REQUIRED',
+            'Expected 401 AUTH_REQUIRED on anonymous list request');
+          const oauth = await probe('/api/v1/oauth/start');
+          check(oauth.status === 302 &&
+            oauth.headers.get('location')?.startsWith('https://accounts.google.com/'),
+            'Expected a 302 redirect to Google');
+          console.log('Production smoke checks passed');
+          JS
