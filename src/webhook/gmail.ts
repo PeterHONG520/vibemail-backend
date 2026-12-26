@@ -1,6 +1,7 @@
+import { registerWatch } from '../providers/gmail/auth';
 import { rpc } from '../db/rpc';
 import { auth, gmail_v1 } from 'googleapis/build/src/apis/gmail';
-import { required } from '../providers/gmail/store';
+import { required, usersStore } from '../providers/gmail/store';
 import { full, mailbox, normalize, saveMessage, snapshot, Users } from '../sync';
 
 type Notice = { subscription: string; messageId: string; emailAddress: string; historyId: string };
@@ -12,6 +13,7 @@ type Queue = {
   fail(job: Job): Promise<void>;
   remove(job: Job, id: string): Promise<void>;
   sent(job: Job, id: string): Promise<boolean>;
+  saveExpiry(job: Job, expiresAt: string): Promise<void>;
   gap(job: Job): Promise<void>;
   existing(job: Job): Promise<string[]>;
 };
@@ -24,6 +26,7 @@ export const queue: Queue = {
   fail: job => rpc('retry_gmail_job', { job }),
   remove: (job, id) => rpc('remove_or_mark_deleted', { job, id }),
   sent: (job, id) => rpc('is_app_sent', { job, id }),
+  saveExpiry: (job, expiresAt) => usersStore().saveWatch(job.user, expiresAt, null),
   gap: job => rpc('alert_history_gap', { job }),
   existing: job => rpc('list_stored_ids', { job }),
 };
@@ -90,8 +93,8 @@ export async function consume(job: Job, api: Users, jobs = queue, save = saveMes
       } catch (error) {
         if (!recover || !missing(error)) throw error;
         await jobs.gap(job);
-        const h0 = (await api.getProfile({ userId: 'me' })).data.historyId;
-        if (!h0 || !/^\d+$/.test(h0)) throw Error('INVALID_HISTORY');
+        const { cursor: h0, expiresAt } = await registerWatch(api);
+        await jobs.saveExpiry(job, expiresAt);
         const stored = await jobs.existing(job);
         await snapshot(job.user, api, save);
         for (const id of stored) await reconcile(id);

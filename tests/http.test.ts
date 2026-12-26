@@ -110,3 +110,56 @@ test('Vercel 路径参数只能与消息 ID 一致', async () => {
   db.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
   await patch('id=m').expect(404);
 });
+
+test.each(['0', '101', 'abc'])('拒绝非法分页上限 %s 且不查询仓储', async limit => {
+  const result = await request(messages).get(path).query({ limit }).set('Authorization', bearer).expect(400);
+  expect(result.body.error.code).toBe('INVALID_REQUEST');
+  expect(listMessages).not.toHaveBeenCalled();
+});
+
+test.each([1, 20, 100])('分页上限 %i 与组合过滤条件传递到仓储', async limit => {
+  jest.mocked(listMessages).mockResolvedValue({ items: [], hasMore: false });
+  const query = { label: 'INBOX', isRead: false, isStarred: true, ...(limit === 20 ? {} : { limit }) };
+  await request(messages).get(path).query(query).set('Authorization', bearer).expect(200);
+  expect(listMessages).toHaveBeenCalledWith(user, expect.objectContaining({ ...query, limit }));
+});
+
+test.each([
+  ['INVALID_GRANT', 400], ['INVALID_IDENTITY', 401], ['INSUFFICIENT_SCOPE', 403],
+  ['ACCESS_DENIED', 403], ['REFRESH_TOKEN_REQUIRED', 403], ['TOKEN_PROTECTION_FAILED', 500],
+  ['OAUTH_UPSTREAM_ERROR', 502],
+] as const)('消费 state 后的 %s 不可重试且不签发票据', async (code, status) => {
+  jest.mocked(GmailAuth.prototype.callback).mockImplementation(async (input, consume) => {
+    await consume(input.state, input.browser);
+    throw Error(code);
+  });
+  const res = await request(callback).get('/api/v1/auth/google/callback?state=s&code=c')
+    .set('Cookie', 'vm_flow=b').expect(status);
+  expect(res.headers.location).toBeUndefined();
+  expect(db).toHaveBeenCalledTimes(1);
+  expect(db).toHaveBeenCalledWith('consume_login_flow', { state: 's', browser: 'b' });
+  expect(res.body.error).toMatchObject({ code, details: { retryable: false } });
+});
+
+test('已消费 state 后签发票据失败必须重新授权', async () => {
+  jest.mocked(GmailAuth.prototype.callback).mockImplementation(async (input, consume) => {
+    await consume(input.state, input.browser);
+    return user;
+  });
+  db.mockResolvedValueOnce({ state: 's' }).mockRejectedValueOnce(Error('STORAGE_UNAVAILABLE'));
+  const res = await request(callback).get('/api/v1/auth/google/callback?state=s&code=c')
+    .set('Cookie', 'vm_flow=b').expect(503);
+  expect(res.headers.location).toBeUndefined();
+  expect(res.body.error).toMatchObject({ code: 'STORAGE_UNAVAILABLE', details: { retryable: false } });
+});
+
+test('消费 state 前的存储失败保留重试能力', async () => {
+  jest.mocked(GmailAuth.prototype.callback).mockImplementation(async (input, consume) => {
+    await consume(input.state, input.browser);
+    return user;
+  });
+  db.mockRejectedValueOnce(Error('STORAGE_UNAVAILABLE'));
+  const res = await request(callback).get('/api/v1/auth/google/callback?state=s&code=c')
+    .set('Cookie', 'vm_flow=b').expect(503);
+  expect(res.body.error.details.retryable).toBe(true);
+});

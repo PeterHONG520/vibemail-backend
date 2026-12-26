@@ -61,12 +61,14 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 export type Context = {
+  disableRetry: () => void;
   req: IncomingMessage; res: ServerResponse; url: URL; user: string; body: Record<string, unknown>;
 };
 export type Action = (ctx: Context) => Promise<unknown>;
 export function endpoint(routes: Record<string, Action>, protectedRoute = false) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const requestId = randomUUID();
+    let retryAllowed = true;
     res.setHeader('X-Request-Id', requestId);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -93,7 +95,9 @@ export function endpoint(routes: Record<string, Action>, protectedRoute = false)
       const url = new URL(req.url ?? '/', 'https://localhost');
       const body = method === 'GET' ? {} : await json(req);
       if (method === 'GET' && (Number(req.headers['content-length']) || req.headers['transfer-encoding'])) fail();
-      const result = await routes[method]({ req, res, url, user, body });
+      const result = await routes[method]({ req, res, url, user, body,
+        disableRetry: () => { retryAllowed = false; },
+      });
       res.end(JSON.stringify(result));
     } catch (error) {
       const name = error instanceof Error ? error.message : '';
@@ -101,7 +105,7 @@ export function endpoint(routes: Record<string, Action>, protectedRoute = false)
       const status = codes.get(code)!;
       res.statusCode = status;
       if (status === 429) res.setHeader('Retry-After', '60');
-      const details = { requestId, retryable: [429, 502, 503].includes(status) || code === 'SEND_IN_PROGRESS' };
+      const details = { requestId, retryable: retryAllowed && ([429, 502, 503].includes(status) || code === 'SEND_IN_PROGRESS') };
       res.end(JSON.stringify({ error: { code, message: code.toLowerCase().replace(/_/g, ' '), details } }));
     }
   };
