@@ -407,6 +407,14 @@ export type Database = {
       reserve_send: { Args: { request: Json }; Returns: Json };
       retry_gmail_job: { Args: { job: Json }; Returns: undefined };
       save_login_flow: { Args: { flow: Json }; Returns: undefined };
+      update_history_id: {
+        Args: { history_id: string; user_id: string };
+        Returns: undefined;
+      };
+      upsert_message: {
+        Args: { message: Json; user_id: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;
