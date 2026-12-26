@@ -1,5 +1,11 @@
 {
   "buildCommand": "",
+  "crons": [
+    {
+      "path": "/api/cron/renew-watch",
+      "schedule": "0 6 * * *"
+    }
+  ],
   "rewrites": [
     { "source": "/webhook/gmail", "destination": "/api/webhook/gmail" },
     { "source": "/api/v1/webhooks/gmail", "destination": "/api/webhook/gmail" },

@@ -32,6 +32,7 @@ export interface Store {
   find(field: 'id' | 'google_id', value: string): Promise<Account | null>;
   save(row: Tokens & { google_id: string; email: string }): Promise<Account>;
   updateUserTokens(id: string, previous: string, tokens: Tokens): Promise<void>;
+  expiringWatches(before: string): Promise<string[]>;
   saveWatch(id: string, expiry: string, initial: string | null): Promise<void>;
 }
 
@@ -63,9 +64,14 @@ export function usersStore(): Store {
       // 拒绝其他实例在重新授权之后写回旧凭证。
       await storage(users().update(tokens).eq('id', id).eq('access_token', previous).select('id').single());
     },
+    async expiringWatches(before) {
+      const rows = await storage(users().select('id').lt('watch_expiry', before).order('watch_expiry')
+        .returns<Array<{ id: string }>>());
+      return rows.map(row => row.id);
+    },
     async saveWatch(id, expiry, initial) {
       let query = users().update({
-        watch_expiry: expiry, watch_resource_id: null,
+        watch_expiry: expiry,
         ...(initial ? { history_id: initial } : {}),
       }).eq('id', id);
       if (initial) query = query.is('history_id', null);

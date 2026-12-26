@@ -131,6 +131,7 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 - **GET /api/v1/oauth/start** 无参数。生成独立随机 state、nonce、PKCE S256 和浏览器流程标识，有效 10 分钟。服务端保存绑定关系，设置 Secure、HttpOnly、SameSite=Lax、Path=/ 的流程 Cookie。302 空正文跳转 Google，请求 offline、openid、email 和 https://www.googleapis.com/auth/gmail.modify。缺失配置返回 500 OAUTH_CONFIG_ERROR。假设前端与 API 同站，跨源仅允许固定前端 Origin 携带凭证。
 - **POST /api/v1/oauth/token** 请求为 {"code":"一次性票据"}，必须携带原流程 Cookie 并通过前端 Origin 校验。票据使用 32 字节安全随机数，服务端仅存摘要，绑定用户、登录流程与浏览器，60 秒失效。校验和消费须原子完成，并发请求最多一份成功。200 返回 {"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":3600}，前两项为字符串，末项为整数秒。消费后清除 Cookie，前端立即清理 URL。400 INVALID_EXCHANGE_CODE 覆盖未知、过期及重放，403 FLOW_MISMATCH 覆盖来源或流程不符。不得返回 Google 令牌。
 - **POST /api/v1/webhooks/gmail** 使用 [Pub/Sub 推送身份验证](https://cloud.google.com/pubsub/docs/authenticate-push-subscriptions)。独立校验 Bearer Google OIDC 签名、发行者、有效期、精确 audience、已验证服务账户邮箱白名单及订阅全名，拒绝业务 JWT。JSON 必含 subscription 字符串和 message 对象，后者含 messageId、data 字符串。data 按 Base64URL 解码为含 emailAddress 和 historyId 的 JSON，historyId 无损转为十进制字符串。仅按已验证且唯一的邮箱映射用户。持久化去重任务后返回 204 空正文，重复通知或已解绑邮箱也返回 204。400 INVALID_NOTIFICATION 表示格式错误，401 INVALID_PUSH_TOKEN 表示身份无效，403 UNTRUSTED_PUSH_SOURCE 表示来源不符，503 STORAGE_UNAVAILABLE 不确认投递，等待重试。
+- **GET /api/cron/renew-watch** 是仅供 Vercel Cron 调用的运维路由，不接受客户端 JWT。要求 `Authorization: Bearer <CRON_SECRET>`，缺失或不匹配时返回统一错误信封 `401 INVALID_TOKEN`。Vercel 计划为 `0 6 * * *`（UTC）。每次查询 `watch_expiry` 早于当前时间加 24 小时的用户，逐户用其已保存的 Gmail 授权调用 `users.watch` 和 `GOOGLE_PUBSUB_TOPIC`，成功后更新 `watch_expiry`，保留 `history_id`；单户失败不得阻止其他用户处理，存在失败时返回 `502 GMAIL_UNAVAILABLE`，以便运维发现并在下次计划重试。Gmail `users.watch` 响应只有 `historyId` 和 `expiration`，不含 resource ID，因此不得伪造或清空 `watch_resource_id`。
 
 ## 5. 已存消息的完整逻辑模型
 
@@ -167,6 +168,7 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 4. 以订阅和推送 messageId 去重，独立处理同一历史的重复及乱序通知。全部页成功落库后才原子提交最终 historyId。失败保留旧游标，重放须无副作用。处理期间收到更新通知需再次追赶。临时故障指数退避加抖动，默认最多 5 次，耗尽后保留失败任务并告警，支持人工重放。
 5. 按 [Gmail 同步指南](https://developers.google.com/workspace/gmail/api/guides/sync)，历史起点失效返回 404 时重建受限快照，重新取得 H0、最近 50 封 INBOX，并逐一复核已有本地记录，保留系统发送件，再追赶历史。若缺口内新增超过 50 封，可能遗漏更早的未存邮件，须记录覆盖缺口并告警，不得声明完整恢复。
 6. 依据 expiration 提前 24 小时安排一次性 Watch 续订，保留旧同步游标，续订成功通知触发追赶。禁止定时轮询 Gmail。续订、故障重试、待修复写操作均须有具体事件或到期依据。通知丢失时下一次通知从旧游标补齐，未承诺实时送达。
+7. Vercel Cron 每日 06:00 UTC 扫描到期窗口并续订 Watch。续订失败的用户保留原到期时间，后续任务可重试。`users.watch` 不返回 resource ID，`watch_resource_id` 只能由实际提供该值的权威来源更新。
 
 ## 7. 双会话顺序与完成标准
 

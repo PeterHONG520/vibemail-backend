@@ -15,6 +15,7 @@ async function fixture() {
     TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'), TOKEN_ENCRYPTION_KEY_VERSION: '1',
   });
   let row: Account;
+  let watchExpiry: string | undefined;
   const store: Store = {
     async find(key, value) { return row?.[key] === value ? row : null; },
     async save(input) {
@@ -26,8 +27,10 @@ async function fixture() {
       expect(previous).toBe(row.access_token);
       Object.assign(row, tokens);
     },
+    async expiringWatches() { return []; },
     async saveWatch(id, expiry, initial) {
       expect(id).toBe(row.id);
+      watchExpiry = expiry;
       if (initial) row.history_id = initial;
     },
   };
@@ -46,7 +49,8 @@ async function fixture() {
   const watch = jest.fn(async () => ({ data }));
   (gmail as jest.Mock).mockReturnValue({ users: { watch } });
   const login = () => service.callback({ ...flow, code: 'code' }, async () => flow);
-  return { service, login, tokens, flow, url, watch, data, store, account: () => row };
+  return { service, login, tokens, flow, url, watch, data, store, account: () => row,
+    watchExpiry: () => watchExpiry };
 }
 
 afterEach(() => jest.restoreAllMocks());
@@ -84,6 +88,20 @@ test('从密文恢复刷新凭证，等待事件写回后新客户端可读取',
   });
   f.account().google_id = 'other';
   await expect(f.service.refreshAccessToken('internal')).rejects.toMatchObject({ code: 'TOKEN_PROTECTION_FAILED' });
+});
+
+test('续订 Watch 会更新到期时间并保留已提交 historyId', async () => {
+  const f = await fixture();
+  await f.login();
+  const historyId = f.account().history_id;
+  f.data.historyId = '90071992547409999';
+  f.data.expiration = String(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  await f.service.renewWatch('internal');
+
+  expect(f.watchExpiry()).toBe(new Date(Number(f.data.expiration)).toISOString());
+  expect(f.account().history_id).toBe(historyId);
+  expect(f.watch).toHaveBeenCalledTimes(2);
 });
 
 test('拒绝失效流程及首次缺少离线凭证', async () => {
