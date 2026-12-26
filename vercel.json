@@ -6,7 +6,19 @@
       "schedule": "0 6 * * *"
     }
   ],
+  "headers": [
+    {
+      "source": "/(index\\.html|oauth/callback|)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" }
+      ]
+    },
+    { "source": "/oauth/callback", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ],
   "rewrites": [
+    { "source": "/oauth/callback", "destination": "/index.html" },
     { "source": "/webhook/gmail", "destination": "/api/webhook/gmail" },
     { "source": "/api/v1/webhooks/gmail", "destination": "/api/webhook/gmail" },
     { "source": "/api/v1/oauth/callback", "destination": "/api/v1/auth/google/callback" }
