@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { GmailAuth } from '../providers/gmail/auth';
 import { required } from '../providers/gmail/store';
+import { initialSync } from '../sync';
 import { rpc } from '../db/rpc';
 import { Action, claims, fail, jwtLifetimeSeconds, secret } from './core';
 
@@ -35,6 +36,8 @@ export const callback: Action = async ({ req, res, url, disableRetry }) => {
     if (flow) disableRetry();
     return flow;
   });
+  // Watch 与起始游标已落库，快照完成后再开始计算票据有效期。
+  await initialSync(user);
   const code = randomBytes(32).toString('base64url');
   await rpc('issue_ticket_and_queue_initial_sync', {
     user_id: user, state, browser: binding, digest: digest(code), ttl_seconds: 60,

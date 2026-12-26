@@ -10,7 +10,7 @@ import token from '../api/v1/oauth/token';
 import { rpc } from '../src/db/rpc';
 import { GmailAuth } from '../src/providers/gmail/auth';
 import { claims } from '../src/http/core';
-import { listMessages, mailbox } from '../src/sync';
+import { initialSync, listMessages, mailbox } from '../src/sync';
 import { sendMessage } from '../src/send';
 import collection from '../docs/vibemail-api.postman_collection.json';
 import statuses from '../src/http/errors.json';
@@ -85,6 +85,8 @@ test('回调仅重定向一次性票据，再用原始 Cookie 交换 JWT', async
   jest.mocked(GmailAuth.prototype.callback).mockResolvedValue(user);
   const res = await request(callback).get(route + '?state=s&code=original').set('Cookie', 'vm_flow=b').expect(302);
   const location = new URL(res.headers.location);
+  expect(initialSync).toHaveBeenCalledWith(user);
+  expect(jest.mocked(initialSync).mock.invocationCallOrder[0]).toBeLessThan(db.mock.invocationCallOrder[0]);
   expect(location.origin).toBe(process.env.FRONTEND_URL);
   expect(location.href).not.toContain('original');
   db.mockResolvedValueOnce(user);
@@ -194,4 +196,13 @@ test('消费 state 前的存储失败保留重试能力', async () => {
   const res = await request(callback).get('/api/v1/auth/google/callback?state=s&code=c')
     .set('Cookie', 'vm_flow=b').expect(503);
   expect(res.body.error.details.retryable).toBe(true);
+});
+
+test('首次同步失败时不签发票据', async () => {
+  jest.mocked(GmailAuth.prototype.callback).mockResolvedValue(user);
+  jest.mocked(initialSync).mockRejectedValueOnce(Error('STORAGE_UNAVAILABLE'));
+  const response = await request(callback).get('/api/v1/auth/google/callback?state=s&code=c')
+    .set('Cookie', 'vm_flow=b').expect(503);
+  expect(db).not.toHaveBeenCalled();
+  expect(response.headers.location).toBeUndefined();
 });

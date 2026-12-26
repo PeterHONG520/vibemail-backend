@@ -1,4 +1,4 @@
-import { listMessages, Row, snapshot, Users } from '../src/sync';
+import { initialSync, listMessages, Row, snapshot, Users } from '../src/sync';
 
 test('跨页只读前 50 封，解析多层正文和地址', async () => {
   const messages = Array.from({ length: 55 }, (_, i) => ({ id: String(i) }));
@@ -41,5 +41,43 @@ test.each([0, 3, 50])('首次导入 %i 封时只保存实际 INBOX 消息', asyn
   expect(save).toHaveBeenCalledTimes(count);
   if (count) expect(save.mock.calls[0][0]).toMatchObject({
     body_plain: '正文', body_html: null, from_header: null, to_addresses: [], subject: '',
+  });
+});
+
+function initialStore(claimed: boolean, status = 'ready') {
+  const query = {
+    from: jest.fn().mockReturnThis(), update: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(), not: jest.fn().mockReturnThis(),
+    or: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
+    insert: jest.fn().mockResolvedValue({ error: { code: '23505' } }),
+    maybeSingle: jest.fn().mockResolvedValue({ data: claimed ? { id: 'u' } : null }),
+    single: jest.fn().mockResolvedValue({ data: { sync_status: status } }),
+  };
+  return { query, db: query as unknown as NonNullable<Parameters<typeof initialSync>[1]> };
+}
+
+test('接管已排队首次任务，快照完成后释放租约并保留 Watch 游标', async () => {
+  const { query, db } = initialStore(true);
+  await expect(initialSync('u', db, async () => 50)).resolves.toBe(50);
+  expect(query.update.mock.calls.map(([value]) => value)).toEqual([
+    expect.objectContaining({ sync_status: 'initializing' }), { status: 'done' },
+    { sync_status: 'ready', sync_lease_owner: null, sync_lease_expires_at: null },
+  ]);
+  expect(query.eq).toHaveBeenCalledWith('sync_lease_owner', query.update.mock.calls[0][0].sync_lease_owner);
+});
+
+test('已初始化和并发登录均不重复抓取', async () => {
+  const load = jest.fn();
+  await initialSync('u', initialStore(false).db, load);
+  await expect(initialSync('u', initialStore(false, 'initializing').db, load)).rejects.toThrow('STORAGE_UNAVAILABLE');
+  expect(load).not.toHaveBeenCalled();
+});
+
+test('首次快照中断，释放租约以便下次登录重试', async () => {
+  const { query, db } = initialStore(true);
+  await expect(initialSync('u', db, async () => { throw Error('GMAIL_UNAVAILABLE'); }))
+    .rejects.toThrow('GMAIL_UNAVAILABLE');
+  expect(query.update).toHaveBeenLastCalledWith({
+    sync_status: 'new', sync_lease_owner: null, sync_lease_expires_at: null,
   });
 });

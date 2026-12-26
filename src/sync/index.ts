@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { gmail, gmail_v1 } from 'googleapis/build/src/apis/gmail';
 import { createClient } from '@supabase/supabase-js';
 import addressparser from 'nodemailer/lib/addressparser';
@@ -102,7 +103,45 @@ export async function snapshot(user: string, api: Users, save = upsertMessage) {
   return seen.size;
 }
 
-export const initialSync = (user: string) => mailbox(user, api => snapshot(user, api));
+export async function initialSync(user: string, db = database(),
+  load = () => mailbox(user, api => snapshot(user, api))) {
+  const owner = randomUUID();
+  const now = Date.now();
+  const lease = {
+    sync_status: 'initializing', sync_lease_owner: owner,
+    sync_lease_expires_at: new Date(now + 300_000).toISOString(),
+  };
+  // 原子领取首次同步，允许后续登录接管已超时的任务。
+  const claim = await db.from('users').update(lease).eq('id', user).eq('oauth_status', 'active')
+    .not('history_id', 'is', null)
+    .or('sync_status.eq.new,and(sync_status.eq.initializing,sync_lease_expires_at.lt.' +
+      new Date(now).toISOString() + ')').select('id').maybeSingle();
+  if (claim.error) throw Error('STORAGE_UNAVAILABLE');
+  if (!claim.data) {
+    const current = await db.from('users').select('sync_status').eq('id', user)
+      .eq('oauth_status', 'active').single();
+    if (current.error || current.data?.sync_status !== 'ready') throw Error('STORAGE_UNAVAILABLE');
+    return;
+  }
+
+  const release = (status: 'new' | 'ready') => db.from('users').update({
+    sync_status: status, sync_lease_owner: null, sync_lease_expires_at: null,
+  }).eq('id', user).eq('sync_lease_owner', owner).select('id').single();
+  try {
+    const job = await db.from('sync_jobs').insert({ user_id: user, kind: 'initial' });
+    // 旧版回调可能已创建同一用户的唯一 initial 任务。
+    if (job.error && job.error.code !== '23505') throw Error('STORAGE_UNAVAILABLE');
+    const count = await load();
+    const done = await db.from('sync_jobs').update({ status: 'done' })
+      .eq('user_id', user).eq('kind', 'initial').select('id').single();
+    if (done.error || (await release('ready')).error) throw Error('STORAGE_UNAVAILABLE');
+    return count;
+  } catch (error) {
+    const reset = await release('new');
+    if (reset.error) throw Error('STORAGE_UNAVAILABLE');
+    throw error;
+  }
+}
 
 export async function updateHistoryId(user: string, historyId: string) {
   await rpc('update_history_id', { user_id: user, history_id: historyId });
