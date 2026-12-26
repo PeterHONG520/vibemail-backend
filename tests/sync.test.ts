@@ -1,4 +1,7 @@
-import { initialSync, listMessages, Row, snapshot, Users } from '../src/sync';
+import { initialSync, listMessages, Row, snapshot, Users, upsertMessage } from '../src/sync';
+import { rpc } from '../src/db/rpc';
+
+jest.mock('../src/db/rpc', () => ({ rpc: jest.fn() }));
 
 test('跨页只读前 50 封，解析多层正文和地址', async () => {
   const messages = Array.from({ length: 55 }, (_, i) => ({ id: String(i) }));
@@ -16,6 +19,14 @@ test('跨页只读前 50 封，解析多层正文和地址', async () => {
   expect(get).toHaveBeenCalledTimes(50);
   expect(rows[49]).toMatchObject({ user_id: 'u', gmail_message_id: '49', to_addresses: ['b@example.org'],
     body_plain: 'abc', body_html: 'abc', is_read: false, is_starred: true, internal_date: '1970-01-01T00:00:01.000Z' });
+});
+
+test('数据库层 upsert 映射规范化地址字段并保留账户隔离', async () => {
+  const row = { user_id: 'u', from_header: 'Alice <a@example.org>', to_addresses: ['b@example.org'] } as Row;
+  await upsertMessage(row);
+  expect(rpc).toHaveBeenCalledWith('upsert_message', {
+    user_id: 'u', message: { ...row, from_address: row.from_header, to_address: row.to_addresses },
+  });
 });
 
 test('本地列表限制账户并额外读一条判断分页', async () => {
