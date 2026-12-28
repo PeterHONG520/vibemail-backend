@@ -206,3 +206,47 @@ test('首次同步失败时不签发票据', async () => {
   expect(db).not.toHaveBeenCalled();
   expect(response.headers.location).toBeUndefined();
 });
+
+test('搜索只接受专属路径，不能跨查询复用游标', async () => {
+  const search = (await import('../api/v1/messages/search')).default;
+  await request(messages).get(path + '?q=hello').set('Authorization', bearer).expect(400);
+  const query = (q: string, cursor?: string) => request(search).get(path + '/search')
+    .query({ q, cursor, label: 'INBOX' }).set('Authorization', bearer);
+  await query(' ').expect(400);
+  jest.mocked(listMessages).mockResolvedValue({ items: [{
+    id: 'abc', internalDate: new Date().toISOString(), threadId: 't', from: null, to: [],
+    subject: 'hello', snippet: '', labelIds: ['INBOX'], isRead: true,
+    isStarred: false, sentByApp: false, remoteDeleted: false,
+  }], hasMore: true });
+  const { body } = await query('hello').expect(200);
+  expect(listMessages).toHaveBeenCalledWith(user, expect.objectContaining({ term: 'hello', label: 'INBOX' }));
+  await query('other', body.nextCursor).expect(400);
+});
+
+test('草稿和发送不接受客户端 draftId', async () => {
+  const drafts = (await import('../api/v1/drafts')).default;
+  const input = { to: '', subject: 'test', body: 'test', draftId: 'invalid' };
+  await request(drafts).post('/').set('Authorization', bearer).send(input).expect(400);
+  await request(messages).post(path).set('Idempotency-Key', randomUUID())
+    .set('Authorization', bearer).send(input).expect(400);
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test('星标只修改本账户邮件并保留已读标签', async () => {
+  const dbQuery = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(),
+    update: jest.fn().mockReturnThis(), maybeSingle: jest.fn() };
+  const { database } = await import('../src/sync');
+  jest.mocked(database).mockReturnValue({ from: () => dbQuery } as unknown as ReturnType<typeof database>);
+  const patch = () => request(read).patch(path + '/m').set('Authorization', bearer).send({ isStarred: true });
+  dbQuery.maybeSingle.mockResolvedValueOnce({ data: null });
+  await patch().expect(404);
+  expect(mailbox).not.toHaveBeenCalled();
+  const modify = jest.fn().mockResolvedValue({ data: { id: 'm', labelIds: ['UNREAD', 'STARRED'] } });
+  jest.mocked(mailbox).mockImplementation((_user, work) =>
+    work({ messages: { modify } } as unknown as import('../src/sync').Users));
+  dbQuery.maybeSingle.mockResolvedValue({ data: { gmail_message_id: 'm' } });
+  await patch().expect(200);
+  expect(modify).toHaveBeenCalledWith({ userId: 'me', id: 'm', requestBody: { addLabelIds: ['STARRED'] } });
+  expect(dbQuery.eq).toHaveBeenCalledWith('user_id', user);
+  expect(dbQuery.update).toHaveBeenCalledWith({ is_read: false, is_starred: true, label_ids: ['STARRED', 'UNREAD'] });
+});

@@ -348,3 +348,15 @@
     animation: none;
   }
 }
+#mail-search {
+  flex: none;
+  margin: 0 12px 10px;
+  padding: 7px 12px;
+  background: var(--g1);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ml-star { pointer-events: auto; }
+.ml-star[aria-pressed="false"] svg { fill: none; opacity: .55; }
+.ml-row:not(.is-unread) .ml-dot::after { background: transparent; border: 1px solid var(--muted); }

@@ -8,7 +8,7 @@
 
 **部署冲突**　[Vercel 公告](https://vercel.com/changelog/node-js-20-is-being-deprecated)规定自 2026-10-01 起弃用 Node.js 20 构建及函数。保留原定 20 作为兼容测试基线。建议审查批准后将部署运行时改为 Node.js 24，并在该版本重跑全部测试。未解决前不能宣称 Vercel 部署兼容。MVP 必须在 Vercel 生产环境上线。压测与完整监控系统不作为本期验收条件。
 
-**默认假设**　除用户已确认的范围外，下文路径细节、时限、字段约束、状态码、恢复策略与测试阈值均为可审查的工程默认值。一个 Google sub 对应一个独立用户和邮箱。同一浏览器可切换账户，每个 JWT 只代表一个账户。列表展示当前 INBOX 与本系统发送记录的并集，按消息去重。仅收到过的普通邮件离开 INBOX 后移出本地集合。系统发送记录继续保留，即使远端永久删除也只标为不可操作。搜索仅预留 GET /api/v1/messages/search。转发、抄送、密送、HTML 发送、全邮箱历史导入均不在本期。
+**默认假设**　除用户已确认的范围外，下文路径细节、时限、字段约束、状态码、恢复策略与测试阈值均为可审查的工程默认值。一个 Google sub 对应一个独立用户和邮箱。同一浏览器可切换账户，每个 JWT 只代表一个账户。列表展示当前 INBOX 与本系统发送记录的并集，按消息去重。仅收到过的普通邮件离开 INBOX 后移出本地集合。系统发送记录继续保留，即使远端永久删除也只标为不可操作。搜索使用 GET /api/v1/messages/search。转发、抄送、密送、HTML 发送、全邮箱历史导入均不在本期。
 
 ## 2. HTTP 与身份约定
 
@@ -144,6 +144,19 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 ### 4.12 GET /api/v1/realtime
 
 同源 Bearer JWT，禁止查询参数。服务端以 Supabase Realtime 订阅 messages 的 INSERT，仅为本人 INBOX 发布 SSE 通知。200 text/event-stream 发送 ready 和 inbox，浏览器通过 §3.2 重新读取数据。订阅不可用时返回 503 STORAGE_UNAVAILABLE。会话过期后清除本地 JWT 并回到登录页。
+
+### 4.13 搜索与星标
+
+- GET /api/v1/messages/search 要求 Bearer JWT 和 q（去除首尾空格后 1–128 字符）。只查询当前账户已同步的发件人、主题、摘要、纯文本正文。支持 §3.2 相同的过滤器和分页，游标还绑定 q。普通列表仍拒绝 q。
+- PATCH /api/v1/messages/{id} 支持单个布尔字段 isStarred。验证本地归属后在 Gmail 增删 STARRED，再用 Gmail 返回值更新本地。返回 {id, isStarred, syncStatus}，200 stored 或 202 pending。沿用 §3.4 的认证、未找到及上游错误。
+
+### 4.14 应用草稿 /api/v1/drafts
+
+要求 Bearer JWT。草稿存在当前用户的 Supabase compose_drafts，独立于 Gmail 临时附件。客户端禁止提交 draftId。
+
+- POST 需要 to、subject、body 三个字符串（允许暂为空），可带 threadId、attachmentIds。201 新建，更新需将已读 revision 置于 If-Match，200 返回新版本。响应包含 revision、content 和 updatedAt。revision 是服务器生成的 UUID。
+- GET 按 revision 升序每页 10 条，仅接受 cursor，返回 {drafts, nextCursor, hasMore}。每个草稿附 attachments 文件元数据，恢复时无需重新上传。
+- DELETE 需 If-Match 和空 JSON 对象，成功 204。版本失效或不属于当前账户时更新和删除均返回 409 DRAFT_CONFLICT。非法字段返回 400 INVALID_REQUEST，存储故障返回 503 STORAGE_UNAVAILABLE。
 
 ## 5. 已存消息的完整逻辑模型
 

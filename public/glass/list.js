@@ -10,8 +10,8 @@ function row(mail, checked, current) {
     <div class="ml-line">
       ${remoteDeleted ? '' : `<input type="checkbox" class="ml-check desktop-only" aria-label="Select ${title}" ${checked ? 'checked' : ''}>`}
       <span class="ml-name">${name}</span>
-      ${unread && !remoteDeleted ? '<button class="ml-dot" data-action="read" title="Mark read" aria-label="Mark read"></button>' : ''}
-      <span class="ml-star" title="${starred ? 'Starred' : 'Not starred'}">${starred ? icon('star', 16) : ''}</span>
+      ${remoteDeleted ? '' : `<button class="ml-dot" data-action="${unread ? 'read' : 'unread'}" aria-label="${unread ? 'Mark read' : 'Mark unread'}"></button>`}
+      <button class="ml-star" data-action="${starred ? 'unstar' : 'star'}" aria-label="${starred ? 'Unstar' : 'Star'}" aria-pressed="${starred}" ${remoteDeleted ? 'disabled' : ''}>${icon('star', 16)}</button>
       <time>${esc(time)}</time>
     </div>
     <div class="ml-subject">${title}</div>
@@ -36,6 +36,7 @@ export function initList(ctx) {
       <div class="desktop-only">${btn('panel-left-close', 'Collapse list', 'collapse')}</div>
       <div class="mobile-only">${btn('square-pen', 'Compose', 'compose')}</div>
     </div>
+    <input type="search" id="mail-search" maxlength="128" aria-label="Search mail" placeholder="Search this folder">
     <div class="ml-summary" role="status"></div>
     <div class="ml-bulk desktop-only" hidden></div>
     <div class="ml-error" role="alert" hidden>
@@ -47,6 +48,17 @@ export function initList(ctx) {
   const scroll = find('.ml-scroll');
   const bulk = find('.ml-bulk');
   const spinner = find('.ml-header [data-action="refresh"]');
+  const search = find('#mail-search');
+  let delay;
+  search.oninput = () => {
+    clearTimeout(delay);
+    delay = setTimeout(() => {
+      state.term = search.value.trim();
+      checked.clear();
+      scroll.scrollTop = 0;
+      ctx.reload();
+    }, 250);
+  };
   const checked = new Set();
   const selectable = () => state.mails.filter((mail) => !mail.remoteDeleted);
 
@@ -71,7 +83,7 @@ export function initList(ctx) {
     if (checked.size) {
       bulk.innerHTML = `<input type="checkbox" aria-label="Select all loaded messages">
         <span>${checked.size} selected</span>
-        ${btn('mail-open', 'Read', 'read')}${btn('mail', 'Unread', 'unread')}${btn('x', 'Clear selection', 'deselect')}`;
+        ${btn('star', 'Star', 'star')}${btn('star', 'Unstar', 'unstar')}${btn('mail-open', 'Read', 'read')}${btn('mail', 'Unread', 'unread')}${btn('x', 'Clear selection', 'deselect')}`;
       bulk.firstElementChild.checked = checked.size === ids.size;
       bulk.firstElementChild.indeterminate = checked.size < ids.size;
     }

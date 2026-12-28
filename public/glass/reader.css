@@ -248,7 +248,7 @@
   text-decoration: none;
 }
 .reader-tools .reader-star {
-  cursor: default;
+  cursor: pointer;
 }
 .reader-tools.is-starred .reader-star svg {
   color: var(--accent);
@@ -443,3 +443,6 @@
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
 }
+
+.window-actions { display: flex; gap: 4px; margin-right: 18px; }
+.window-actions [data-action="unstar"] svg { fill: currentColor; }

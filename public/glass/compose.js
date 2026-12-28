@@ -51,13 +51,13 @@ export function initCompose(ctx) {
 
   function open(mode = 'new', mail) {
     if (isOpen()) return;
-    if (mode === 'draft') return ctx.toast('Draft editing is unavailable.');
+    const draft = mode === 'draft' ? mail : null;
     const reply = mode === 'reply';
     const locked = reply ? (mail.folder === 'Sent' ? mail.to?.[0] : mail.email) : null;
     if (reply && (!locked || !mail.threadId || !mail.subject?.trim())) {
       return ctx.toast('Cannot reply to this message. Compose a new message instead.');
     }
-    let address = locked || '';
+    let address = locked || draft?.content.to || '';
     const title = reply ? 'Reply' : 'New message';
     const dialog = document.createElement('dialog');
     dialog.className = 'compose-drawer';
@@ -89,7 +89,7 @@ export function initCompose(ctx) {
       </div>
       <footer>
         <button class="primary" data-action="send">${icon('send')}<span>Send</span></button>
-        <button class="secondary" title="Drafts unavailable" disabled>Save draft</button>
+        <button class="secondary" data-action="save">Save draft</button>
         <input type="file" multiple hidden>
         <button class="icon" data-action="attach" title="Attach files" aria-label="Attach">
           ${icon('paperclip')}</button>
@@ -103,13 +103,14 @@ export function initCompose(ctx) {
     const error = find('.compose-error');
     const retry = error.querySelector('button');
     const send = find('[data-action=send]');
+    const save = find('[data-action=save]');
     const dismiss = find('[data-action=close]');
     let lastRequest;
     let pending = false;
     let uncertain = false;
     let delivered = false;
     const files = uploads(dialog, message => {
-      send.disabled = pending || uncertain || files.blocked();
+      save.disabled = send.disabled = pending || uncertain || files.blocked();
       if (message && dialog.open) report(message);
     });
 
@@ -171,12 +172,42 @@ export function initCompose(ctx) {
       subject.readOnly = true;
       if (mail.messages?.length) find('details').append(cards(mail.messages));
     }
+    if (draft) {
+      subject.value = draft.content.subject;
+      body.value = draft.content.body;
+      draft.attachments.forEach((file, i) => files.restore({ name: file.filename, size: file.size },
+        draft.content.attachmentIds[i]));
+    }
     renderChips();
+
+    function payloadForCompose() {
+      const payload = { to: address, subject: subject.value, body: body.value };
+      if (files.ids().length) payload.attachmentIds = files.ids();
+      if (reply) payload.threadId = mail.threadId;
+      else if (draft?.content.threadId) payload.threadId = draft.content.threadId;
+      return payload;
+    }
+
+    save.onclick = async () => {
+      if (pending || files.blocked() || uncertain) return;
+      commit();
+      setPending(true);
+      try {
+        await api('/api/v1/drafts', { method: 'POST', body: payloadForCompose(),
+          headers: draft ? { 'If-Match': draft.revision } : {} });
+        files.committed();
+        delivered = true;
+        dialog.close();
+        ctx.toast('Draft saved.');
+      } catch (error) {
+        report(error.message);
+      } finally { setPending(false); }
+    };
 
     function setPending(value) {
       pending = value;
       files.lock(pending || uncertain);
-      send.disabled = pending || uncertain || files.blocked();
+      save.disabled = send.disabled = pending || uncertain || files.blocked();
       dismiss.disabled = retry.disabled = pending;
       to.readOnly = body.readOnly = pending || uncertain;
       subject.readOnly = reply || pending || uncertain;
@@ -211,9 +242,7 @@ export function initCompose(ctx) {
         return;
       }
 
-      const payload = { to: address, subject: subject.value, body: body.value };
-      if (files.ids().length) payload.attachmentIds = files.ids();
-      if (reply) payload.threadId = mail.threadId;
+      const payload = payloadForCompose();
       // 相同内容的手动重试沿用原键，避免网络中断后重复投递。
       const signature = JSON.stringify(payload);
       if (lastRequest?.signature !== signature) lastRequest = { signature, key: crypto.randomUUID() };
@@ -240,6 +269,8 @@ export function initCompose(ctx) {
         setPending(false);
       }
       delivered = true;
+      files.committed();
+      if (draft) deleteSaved(draft).catch(() => ctx.toast('Sent. Check your saved drafts.'));
       dialog.close();
       ctx.toast(receipt.syncStatus === 'pending' ? 'Message sent. Sync pending.' : 'Message sent.');
       try {
@@ -260,5 +291,51 @@ export function initCompose(ctx) {
     dialog.showModal();
   }
 
-  return { open, close, isOpen };
+  function deleteSaved(draft) {
+    return api('/api/v1/drafts', { method: 'DELETE', headers: { 'If-Match': draft.revision }, body: {} });
+  }
+
+  function browse() {
+    const panel = document.createElement('dialog');
+    panel.className = 'draft-picker glass';
+    panel.innerHTML = '<h2>Drafts</h2><button>Close</button><section></section><button>Load more</button>';
+    const [done, more] = panel.querySelectorAll('button');
+    const rows = panel.querySelector('section');
+    done.onclick = () => panel.close();
+    panel.onclose = () => panel.remove();
+    let cursor;
+    more.onclick = async () => {
+      more.disabled = true;
+      try {
+        const page = await api('/api/v1/drafts' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
+        for (const draft of page.drafts) {
+          const row = document.createElement('div');
+          const edit = document.createElement('button');
+          const discard = document.createElement('button');
+          edit.textContent = draft.content.subject || draft.content.to || '(Untitled)';
+          edit.onclick = () => { panel.close(); open('draft', draft); };
+          discard.textContent = 'Delete';
+          discard.onclick = async () => {
+            discard.disabled = true;
+            try {
+              await deleteSaved(draft);
+              row.remove();
+              for (const attachmentId of draft.content.attachmentIds || [])
+                await api('/api/v1/attachments', { method: 'DELETE', body: { attachmentId } });
+            } catch (error) { discard.disabled = false; panel.close(); ctx.toast(error.message); }
+          };
+          row.append(edit, discard);
+          rows.append(row);
+        }
+        if (!rows.children.length) rows.textContent = 'No saved drafts.';
+        cursor = page.nextCursor;
+        more.hidden = !cursor;
+      } catch (error) { panel.close(); ctx.toast(error.message); }
+      finally { more.disabled = false; }
+    };
+    document.body.append(panel);
+    panel.showModal();
+    more.click();
+  }
+  return { open, close, isOpen, browse };
 }

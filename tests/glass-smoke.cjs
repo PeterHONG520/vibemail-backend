@@ -23,6 +23,8 @@ async function run(browser) {
   assert.equal(new URL(start).hostname, '127.0.0.1');
   const calls = [];
   const sends = [];
+  let draft;
+  let live = false;
   const row = { id: 'm', threadId: 't', from: 'Sam <sam@example.org>', to: ['test@example.org'],
     isRead: false, isStarred: false, subject: 'Hello', snippet: 'Preview',
     internalDate: '2026-01-01T12:00:00Z', labelIds: ['INBOX'], sentByApp: false, remoteDeleted: false };
@@ -42,9 +44,20 @@ async function run(browser) {
     }
     if (pathname === '/api/v1/realtime') {
       assert.match(request.headers().authorization, /^Bearer (glass-test|expired-test)$/);
+      if (!live && request.headers().authorization === 'Bearer glass-test') {
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: inbox\n\n' });
+      }
       return route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' });
     }
     assert.equal(request.headers().authorization, 'Bearer glass-test');
+    if (pathname === '/api/v1/drafts') {
+      if (request.method() === 'POST') {
+        assert(!('draftId' in request.postDataJSON()));
+        draft = { revision: 'version', content: request.postDataJSON(), attachments: [] };
+        return route.fulfill({ status: 201, json: draft });
+      }
+      return route.fulfill({ json: { drafts: [draft], hasMore: false, nextCursor: null } });
+    }
     if (pathname === '/api/v1/attachments') {
       if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
       assert.match(request.headers()['content-type'], /^multipart\/form-data; boundary=/);
@@ -56,6 +69,10 @@ async function run(browser) {
       return route.fulfill({ status: 201, json: { id: 'sent', threadId: 't', syncStatus: 'stored' } });
     }
     if (request.method() === 'PATCH') {
+      if ('isStarred' in request.postDataJSON()) {
+        row.isStarred = request.postDataJSON().isStarred;
+        return route.fulfill({ json: { id: pathname.split('/')[4], isStarred: row.isStarred, syncStatus: 'stored' } });
+      }
       row.isRead = request.postDataJSON().isRead;
       return route.fulfill({ json: { id: pathname.split('/')[4], isRead: row.isRead, syncStatus: 'stored' } });
     }
@@ -65,7 +82,11 @@ async function run(browser) {
         bodyHtml: '<p>Formatted</p><script>alert(1)</script><img src="/tracker">' }],
         nextCursor: null, hasMore: false } });
     }
-    assert.equal(pathname, '/api/v1/messages');
+    assert.equal(pathname, searchParams.has('q') ? '/api/v1/messages/search' : '/api/v1/messages');
+    if (!live && calls.filter(c => c === '/api/v1/messages?limit=50&label=INBOX').length === 2) {
+      live = true;
+      return route.fulfill({ json: { messages: [{ ...row, id: 'live' }, row], hasMore: false, nextCursor: null } });
+    }
     const next = searchParams.has('cursor');
     return route.fulfill({ json: { messages: next ? [{ ...row, id: 'm2', threadId: 't2' }] : [row],
       nextCursor: next ? null : 'cursor-1', hasMore: !next } });
@@ -74,6 +95,24 @@ async function run(browser) {
   await click('#enter');
   await shown('.ml-open');
   assert(calls.includes('/api/v1/messages?limit=50&label=INBOX'));
+  await shown('[data-mail=live]');
+  await click('.ml-star');
+  await shown('.ml-star[aria-pressed=true]');
+  const searched = page.waitForResponse(r => r.url().includes('/messages/search?') && r.url().includes('q=hello'));
+  await el('#mail-search').fill('hello');
+  await searched;
+  const restored = page.waitForResponse(r => r.url().includes('/messages?limit=50&label=INBOX'));
+  await el('#mail-search').fill('');
+  await restored;
+  await click('#new');
+  await el('#compose-subject').fill('Saved message');
+  await el('textarea').fill('Restore me');
+  await click('[data-action=save]');
+  await page.locator('.compose-drawer').waitFor({ state: 'detached' });
+  await click('#drafts');
+  await click('.draft-picker section button');
+  assert.equal(await el('textarea').inputValue(), 'Restore me');
+  await press('Escape');
   const sent = page.waitForRequest(r => r.url().includes('label=SENT'));
   let release;
   const delayed = new Promise(resolve => { release = resolve; });
@@ -99,6 +138,7 @@ async function run(browser) {
   await shown('.thread-plain');
   await click('[data-action=pop]');
   await shown('.thread-window');
+  await shown('.window-actions button');
   await click('[title="Close window"]');
   await page.locator('.ml-open').nth(1).click();
   await shown('.thread-html');

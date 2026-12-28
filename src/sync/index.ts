@@ -148,7 +148,7 @@ export async function updateHistoryId(user: string, historyId: string) {
 }
 
 export async function listMessages(user: string, options: {
-  limit?: number; label?: string; isRead?: boolean; isStarred?: boolean;
+  limit?: number; term?: string; label?: string; isRead?: boolean; isStarred?: boolean;
   after?: { internalDate: string; id: string };
 } = {}, db = database()) {
   const { limit = 20, label, isRead, isStarred, after } = options;
@@ -156,6 +156,13 @@ export async function listMessages(user: string, options: {
   let query = db.from('messages').select(
     'id:gmail_message_id,threadId:thread_id,from:from_header,to:to_addresses,subject,snippet,internalDate:internal_date,labelIds:label_ids,isRead:is_read,isStarred:is_starred,sentByApp:sent_by_app,remoteDeleted:remote_deleted'
   ).eq('user_id', user);
+  if (options.term) {
+    // 用带引号的单个 PostgREST 值传入，禁止查询文本改变筛选逻辑。
+    const literal = options.term.replace(/[\\%_]/g, c => '\\' + c);
+    const pattern = JSON.stringify('%' + literal + '%');
+    query = query.or(['subject', 'snippet', 'from_header', 'body_plain']
+      .map(name => name + '.ilike.' + pattern).join(','));
+  }
   if (label) query = query.contains('label_ids', [label]);
   if (isRead !== undefined) query = query.eq('is_read', isRead);
   if (isStarred !== undefined) query = query.eq('is_starred', isStarred);

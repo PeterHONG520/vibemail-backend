@@ -128,7 +128,7 @@ function header(mail) {
   const star = starred ? 'Starred in Gmail' : 'Not starred in Gmail';
   const actions = `
     ${mail.remoteDeleted ? '' : mail.unread ? btn('mail-open', 'Mark read', 'read') : btn('mail', 'Mark unread', 'unread')}
-    <span class="icon reader-star" role="img" title="${star}" aria-label="${star}">${icon('star')}</span>
+    <button class="icon reader-star" data-action="${starred ? 'unstar' : 'star'}" aria-pressed="${starred}" title="${star}" aria-label="${starred ? 'Unstar' : 'Star'}" ${mail.remoteDeleted ? 'disabled' : ''}>${icon('star')}</button>
     <span class="reader-format"></span>
     <a title="View in Gmail" aria-label="View in Gmail" class="icon" target="_blank"
       rel="noreferrer noopener" href="${esc(gmail)}">${icon('external-link')}</a>
@@ -236,6 +236,17 @@ function threadWindows(ctx) {
     panels.delete(id);
   }
 
+  function controls(panel, mail) {
+    const tools = panel.querySelector('.window-actions');
+    if (mail.remoteDeleted) return;
+    tools.innerHTML = (mail.unread ? btn('mail-open', 'Mark read', 'read') : btn('mail', 'Mark unread', 'unread'))
+      + btn('star', mail.starred ? 'Unstar' : 'Star', mail.starred ? 'unstar' : 'star');
+    tools.onclick = event => {
+      const action = event.target.closest('button')?.dataset.action;
+      if (action) ctx.act(action, [mail]);
+    };
+  }
+
   function show(mail) {
     const id = mail.id;
     if (panels.has(id)) {
@@ -254,10 +265,11 @@ function threadWindows(ctx) {
         <strong>${esc(mail.subject)}</strong><small>${count(mail)}</small>
       </div>
       <footer>
-        <button class="secondary">${icon('reply')} Reply</button>
+        <button class="secondary">${icon('reply')} Reply</button><span class="window-actions"></span>
         <div class="thread-grip"></div>
       </footer>`;
     const bar = panel.querySelector('.thread-bar');
+    controls(panel, mail);
     bar.after(makeScrollable(mail, ctx, true));
     bar.querySelector('button').onclick = () => remove(id);
     panel.querySelector('footer button').onclick = () => ctx.compose('reply', mail);
@@ -285,6 +297,7 @@ function threadWindows(ctx) {
   function refresh() {
     for (const [id, panel] of panels) {
       const mail = ctx.state.mails.find((item) => item.id === id);
+      if (mail) controls(panel, mail);
       if (!mail) {
         remove(id);
       } else if (mail.messages.length !== panel.querySelector('.thread-stack').childElementCount) {

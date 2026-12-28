@@ -1,13 +1,17 @@
 import { ServiceError } from '../types/errors';
 import jwt from 'jsonwebtoken';
 import { rpc } from '../db/rpc';
-import { listMessages, mailbox } from '../sync';
+import { database, listMessages, mailbox } from '../sync';
 import { sendMessage } from '../send';
 import { Action, fail, secret } from './core';
 
 export const list: Action = async ({ url, user }) => {
   const q = url.searchParams;
+  const search = url.pathname.replace(/\/$/, '') === '/api/v1/messages/search';
+  const term = q.get('q')?.trim();
+  if (search && (!term || term.length > 128 || /[\x00-\x1f]/.test(term))) fail();
   for (const key of q.keys()) {
+    if (search && key === 'q' && q.getAll(key).length === 1) continue;
     if (!['limit', 'cursor', 'label', 'isRead', 'isStarred'].includes(key) || q.getAll(key).length !== 1) fail();
   }
   const boolean = (name: string) => {
@@ -20,7 +24,7 @@ export const list: Action = async ({ url, user }) => {
   if (!/^\d+$/.test(limit) || Number(limit) < 1 || Number(limit) > 100) fail();
   const label = q.get('label') ?? undefined;
   if (label !== undefined && !label.trim()) fail();
-  const filters = { label, isRead: boolean('isRead'), isStarred: boolean('isStarred') };
+  const filters = { term, label, isRead: boolean('isRead'), isStarred: boolean('isStarred') };
   const binding = JSON.stringify(filters);
   const cursor = q.get('cursor');
   let after;
@@ -57,20 +61,28 @@ export const send: Action = async ({ req, res, body, url, user }) => {
 
 export const read: Action = async ({ url, user, body, res }) => {
   const match = /^\/api\/v1\/messages\/([^/]+)(?:\/read)?\/?$/.exec(url.pathname);
-  if (!match || Object.keys(body).length !== 1 || typeof body.isRead !== 'boolean') fail();
+  const starring = typeof body.isStarred === 'boolean' && !/^\/api\/v1\/messages\/[^/]+\/read\/?$/.test(url.pathname);
+  if (!match || Object.keys(body).length !== 1 || (!starring && typeof body.isRead !== 'boolean')) fail();
   let id: string;
   try { id = decodeURIComponent(match[1]); } catch { fail(); }
   if (!/^[\w-]+$/.test(id)) fail();
   // Vercel 把动态路径参数附加到 URL，不能允许查询参数覆盖路径。
   if (url.search && (url.searchParams.size !== 1 || url.searchParams.get('id') !== id)) fail();
   const operation = { user_id: user, message_id: id, is_read: body.isRead };
-  const task = await rpc<string | null>('begin_read_change', operation);
+  let task: string | null;
+  if (starring) {
+    const { data, error } = await database().from('messages').select('gmail_message_id')
+      .eq('user_id', user).eq('gmail_message_id', id).eq('remote_deleted', false).maybeSingle();
+    if (error) fail('STORAGE_UNAVAILABLE');
+    task = data?.gmail_message_id;
+  } else task = await rpc<string | null>('begin_read_change', operation);
   if (!task) fail('MESSAGE_NOT_FOUND');
   const labels = await mailbox(user, async api => {
     try {
-      const { data } = await api.messages.modify({ userId: 'me', id, requestBody: body.isRead
-        ? { removeLabelIds: ['UNREAD'] } : { addLabelIds: ['UNREAD'] } });
-      if (data.id !== id) throw new ServiceError('MODIFY_OUTCOME_UNKNOWN');
+      const { data } = await api.messages.modify({ userId: 'me', id, requestBody: {
+        [(starring ? body.isStarred : !body.isRead) ? 'addLabelIds' : 'removeLabelIds']: [starring ? 'STARRED' : 'UNREAD'],
+      } });
+      if (data.id !== id || !Array.isArray(data.labelIds)) throw new ServiceError('MODIFY_OUTCOME_UNKNOWN');
       return data.labelIds ?? [];
     } catch (error) {
       const status = (error as { response?: { status?: number } })?.response?.status;
@@ -81,6 +93,15 @@ export const read: Action = async ({ url, user, body, res }) => {
       throw new ServiceError('MODIFY_OUTCOME_UNKNOWN');
     }
   });
+  if (starring) {
+    const isStarred = labels.includes('STARRED');
+    const { data, error } = await database().from('messages').update({
+      label_ids: [...new Set(labels)].sort(), is_starred: isStarred, is_read: !labels.includes('UNREAD'),
+    }).eq('user_id', user).eq('gmail_message_id', id).select('gmail_message_id').maybeSingle();
+    const stored = !!data && !error;
+    res.statusCode = stored ? 200 : 202;
+    return { id, isStarred, syncStatus: stored ? 'stored' : 'pending' };
+  }
   const stored = await rpc('finish_read_change', { ...operation, task, labels }).catch(() => false);
   res.statusCode = stored === true ? 200 : 202;
   return { id, isRead: !labels.includes('UNREAD'), syncStatus: stored === true ? 'stored' : 'pending' };

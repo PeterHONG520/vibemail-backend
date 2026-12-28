@@ -271,3 +271,8 @@
 .attachment-chip.failed { color: #dc3545; border-color: currentColor; }
 .attachment-chip button { color: inherit; flex: none; }
 .attachment-chip button[hidden] { display: none; }
+.draft-picker { width: min(90vw, 480px); padding: 18px; background: var(--g4); color: var(--ink); }
+.draft-picker::backdrop { backdrop-filter: blur(14px); }
+.draft-picker section div { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); }
+.draft-picker button { padding: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.draft-picker section button:last-child { color: #dc3545; flex: none; }

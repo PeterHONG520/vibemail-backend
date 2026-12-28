@@ -3816,6 +3816,109 @@
           }
         }
       ]
+    },
+    {
+      "name": "搜索与星标",
+      "item": [
+        {
+          "name": "搜索",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/messages/search?q=test&label=INBOX",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ]
+          }
+        },
+        {
+          "name": "添加星标",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"isStarred\":true}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "草稿",
+      "item": [
+        {
+          "name": "保存",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/drafts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"to\":\"\",\"subject\":\"Test\",\"body\":\"Test\"}"
+            }
+          }
+        },
+        {
+          "name": "恢复",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/drafts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ]
+          }
+        },
+        {
+          "name": "DRAFT_CONFLICT",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/drafts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "00000000-0000-0000-0000-000000000000"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"to\":\"\",\"subject\":\"Test\",\"body\":\"Test\"}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

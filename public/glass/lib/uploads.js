@@ -10,6 +10,7 @@ export function uploads(dialog, changed) {
   const tray = dialog.querySelector('.attachment-tray');
   const entries = new Set();
   const owner = session();
+  const detached = new Set();
 
   function cleanup(id) {
     if (id && owner && session() === owner) {
@@ -21,7 +22,8 @@ export function uploads(dialog, changed) {
   function remove(item) {
     entries.delete(item);
     item.tag.remove();
-    if (!item.busy) cleanup(item.id || item.previous);
+    if (item.saved) detached.add(item.id);
+    else if (!item.busy) cleanup(item.id || item.previous);
     changed();
   }
 
@@ -66,6 +68,24 @@ export function uploads(dialog, changed) {
     }
   }
 
+  function add(file, id) {
+    const tag = document.createElement('div');
+    tag.className = 'attachment-chip';
+    tag.innerHTML = '<span></span><small role="status"></small><button>Retry</button><button>×</button>';
+    const [name, status, retry, dismiss] = tag.children;
+    name.textContent = file.name;
+    dismiss.setAttribute('aria-label', 'Remove ' + file.name);
+    const item = { tag, file, status, retry, offset: 0, id, saved: !!id };
+    entries.add(item);
+    tray.append(tag);
+    retry.onclick = () => upload(item);
+    dismiss.onclick = () => remove(item);
+    if (id) {
+      retry.hidden = true;
+      status.textContent = 'Attached';
+    } else void upload(item);
+  }
+
   button.onclick = () => input.click();
   input.onchange = () => {
     for (const file of input.files) {
@@ -73,22 +93,16 @@ export function uploads(dialog, changed) {
         changed('Attach up to 20 files.');
         break;
       }
-      const tag = document.createElement('div');
-      tag.className = 'attachment-chip';
-      tag.innerHTML = '<span></span><small role="status"></small><button>Retry</button><button>×</button>';
-      const [name, status, retry, dismiss] = tag.children;
-      name.textContent = file.name;
-      dismiss.setAttribute('aria-label', 'Remove ' + file.name);
-      const item = { tag, file, status, retry, offset: 0 };
-      entries.add(item);
-      tray.append(tag);
-      retry.onclick = () => upload(item);
-      dismiss.onclick = () => remove(item);
-      void upload(item);
+      add(file);
     }
     input.value = '';
   };
   return {
+    restore: add,
+    committed() {
+      for (const id of detached) cleanup(id);
+      detached.clear();
+    },
     blocked: () => [...entries].some(item => !item.id || item.busy),
     ids: () => [...entries].map(item => item.id),
     lock(value) { button.disabled = value; tray.inert = value; input.disabled = value; },

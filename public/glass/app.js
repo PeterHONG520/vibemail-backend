@@ -67,6 +67,7 @@ function navigation() {
     <nav aria-label="Mailbox">${Object.entries(folders)
       .map(([name, symbol]) => item(name, symbol))
       .join('')}
+      <button id="drafts" class="nav" aria-label="Drafts" title="Drafts">${icon('square-pen')}<span>Drafts</span></button>
       <h2>Labels</h2>${labels.map((name) => item(name, symbols[name] || 'dot', 'label:' + name)).join('')}</nav>
     <footer><small>Gmail</small><button id="gear" class="nav" title="Settings" aria-label="Settings" popovertarget="settings">
       ${icon('settings')}<span>Settings</span></button></footer>`;
@@ -88,6 +89,7 @@ sidebar.onclick = (e) => {
   const control = e.target.closest('button');
   if (!control) return;
   if (control.dataset.folder) select(control.dataset.folder);
+  if (control.id === 'drafts') { menu(false); composer.browse(); }
   if (control.id === 'new') compose();
   if (control.id === 'expand') panes.toggle();
 };
@@ -141,6 +143,7 @@ function reload() {
 function filters() {
   const params = new URLSearchParams({ limit: '50' });
   const folder = state.folder;
+  if (state.term) params.set('q', state.term);
   if (folder.startsWith('label:')) params.set('label', 'CATEGORY_' + folder.slice(6).toUpperCase());
   else if (['Inbox', 'Sent', 'Trash'].includes(folder)) params.set('label', folder.toUpperCase());
   const starred = folder === 'Starred' ? true : state.isStarred;
@@ -165,7 +168,7 @@ async function updateInbox() {
     const fresh = new Map();
     let next;
     do {
-      const page = await fetchPage('/api/v1/messages', params, signal);
+      const page = await fetchPage(state.term ? '/api/v1/messages/search' : '/api/v1/messages', params, signal);
       if (signal.aborted) return;
       for (const mail of page.mails) if (!known.has(mail.id)) fresh.set(mail.id, mail);
       if (!known.size) {
@@ -197,7 +200,7 @@ async function more() {
   state.loading = true;
   refresh();
   try {
-    const page = await fetchPage('/api/v1/messages', params, signal);
+    const page = await fetchPage(state.term ? '/api/v1/messages/search' : '/api/v1/messages', params, signal);
     if (signal.aborted) return;
     if (page.cursor && page.cursor === cursor) {
       state.hasMore = false;
@@ -250,7 +253,7 @@ async function loadThread(mail) {
 }
 
 async function act(action, items) {
-  if (!['read', 'unread'].includes(action)) return;
+  if (!['read', 'unread', 'star', 'unstar'].includes(action)) return;
   const { signal } = query;
   let pending = false;
   for (const mail of items) {
@@ -258,6 +261,19 @@ async function act(action, items) {
     if (mail.saving || mail.remoteDeleted || (!state.mails.includes(mail) && state.current !== mail)) continue;
     mail.saving = true;
     try {
+      if (action === 'star' || action === 'unstar') {
+        const result = await api('/api/v1/messages/' + encodeURIComponent(mail.id),
+          { method: 'PATCH', body: { isStarred: action === 'star' } });
+        if (signal.aborted) return;
+        if (result.id !== mail.id || typeof result.isStarred !== 'boolean') throw Error('Invalid star status.');
+        mail.isStarred = mail.starred = result.isStarred;
+        mail.labels = mail.labels.filter(label => label !== 'STARRED');
+        if (mail.starred) mail.labels.push('STARRED');
+        mail.labelIds = mail.labels;
+        pending ||= result.syncStatus === 'pending';
+        if (state.folder === 'Starred' && !mail.starred) state.mails = state.mails.filter(item => item !== mail);
+        continue;
+      }
       const result = await api('/api/v1/messages/' + encodeURIComponent(mail.id) + '/read',
         { method: 'PATCH', body: { isRead: action === 'read' } });
       if (signal.aborted) return;
@@ -298,6 +314,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (mobile() || e.target.closest('input,textarea,select,[contenteditable]') || e.altKey) return;
   if ((e.metaKey || e.ctrlKey) && key.toLowerCase() !== 'k') return;
+  if (key === '/' || ((e.metaKey || e.ctrlKey) && key.toLowerCase() === 'k')) {
+    e.preventDefault();
+    return byId('mail-search').focus();
+  }
   const go = { i: 'Inbox', s: 'Starred', t: 'Sent' };
   if (prefixUntil > performance.now() && Object.hasOwn(go, key)) {
     prefixUntil = 0;
