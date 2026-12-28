@@ -1,4 +1,5 @@
 {
+  "functions": { "api/v1/realtime.ts": { "maxDuration": 60 } },
   "buildCommand": "",
   "crons": [
     {

@@ -1,3 +1,4 @@
+import { subscribeInbox } from './lib/live.js';
 import { api, session, fetchPage } from './lib/api.js';
 import { icon, esc } from './ui.js';
 import { layout, mobile } from './layout.js';
@@ -148,6 +149,45 @@ function filters() {
   return params;
 }
 
+let stopInbox, updateTimer;
+function scheduleInbox() {
+  clearTimeout(updateTimer);
+  updateTimer = setTimeout(updateInbox, 180);
+}
+async function updateInbox() {
+  if (state.folder !== 'Inbox' || !session()) return;
+  if (state.loading) return scheduleInbox();
+  const { signal } = query;
+  try {
+    // 断线重连时读到已知消息为止，保留用户已翻到的页和打开的阅读器。
+    const params = filters();
+    const known = new Set(state.mails.map(mail => mail.id));
+    const fresh = new Map();
+    let next;
+    do {
+      const page = await fetchPage('/api/v1/messages', params, signal);
+      if (signal.aborted) return;
+      for (const mail of page.mails) if (!known.has(mail.id)) fresh.set(mail.id, mail);
+      if (!known.size) {
+        cursor = page.cursor;
+        state.hasMore = !!cursor;
+        break;
+      }
+      if (page.mails.some(mail => known.has(mail.id)) || next === page.cursor) break;
+      next = page.cursor;
+      if (next) params.set('cursor', next);
+    } while (next);
+    const ids = new Set(state.mails.map(mail => mail.id));
+    state.mails.unshift(...[...fresh.values()].filter(mail => !ids.has(mail.id)));
+    if (fresh.size) {
+      navigation();
+      list.render();
+    }
+  } catch (error) {
+    if (!signal.aborted && session()) toast(error.message);
+  }
+}
+
 async function more() {
   if (state.loading) return;
   const { signal } = query;
@@ -286,6 +326,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 function signOut(reason) {
+  stopInbox?.();
+  clearTimeout(updateTimer);
   shell.hidden = true;
   query?.abort();
   thread?.abort();
@@ -313,6 +355,7 @@ byId('waves').innerHTML = Array.from(
 if (session()) {
   splash.hidden = true;
   shell.hidden = false;
+  stopInbox = subscribeInbox(scheduleInbox);
   reload();
 } else {
   if (new URLSearchParams(location.search).get('session') === 'expired') {
