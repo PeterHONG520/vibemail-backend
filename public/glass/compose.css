@@ -86,13 +86,6 @@
 .compose-drawer > footer .icon {
   margin-left: auto;
 }
-.compose-drawer [data-action='discard'] {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--danger);
-}
-
 .compose-content {
   flex: 1;
   display: flex;
@@ -210,6 +203,9 @@
   margin-left: auto;
   flex-shrink: 0;
 }
+.compose-content textarea[aria-invalid='true'] {
+  box-shadow: inset 0 1px var(--danger);
+}
 .compose-field:has([aria-invalid='true']) {
   border-color: var(--danger);
 }
@@ -228,12 +224,9 @@
     flex: 1;
     white-space: normal;
   }
-  .compose-drawer > footer :is(.icon, [data-action='discard']) {
+  .compose-drawer > footer .icon {
     width: 44px;
     justify-content: center;
-  }
-  .compose-drawer [data-action='discard'] span {
-    display: none;
   }
   .compose-content textarea,
   .compose-field input {

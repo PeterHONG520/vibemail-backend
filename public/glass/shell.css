@@ -252,6 +252,11 @@ button:hover {
   color: var(--muted);
   font-size: 0.6875rem;
 }
+.welcome small[role="status"] {
+  color: var(--ink);
+  max-width: min(300px, 90vw);
+  font-size: 0.8125rem;
+}
 .auth-slot {
   width: min(264px, 90vw);
   height: 44px;

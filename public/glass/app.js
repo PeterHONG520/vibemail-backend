@@ -1,4 +1,4 @@
-import { email, labels, mailbox } from './lib/sample-data.js';
+import { api, session, fetchPage } from './lib/api.js';
 import { icon, esc } from './ui.js';
 import { layout, mobile } from './layout.js';
 import { preferences } from './preferences.js';
@@ -10,12 +10,13 @@ const byId = (id) => document.getElementById(id);
 const shell = byId('shell'),
   sidebar = byId('sidebar'),
   splash = byId('splash');
-const state = { mails: mailbox(), current: null, folder: 'Inbox', search: false, labels, email };
+const labels = ['Social', 'Updates', 'Forums', 'Promotions'];
+const state = { mails: [], current: null, folder: 'Inbox', labels, loading: false, error: '', hasMore: false };
 const panes = layout(shell);
 const { panel, help } = preferences(signOut);
 const ctx = {
   state,
-  navigation,
+  navigation, reload, more, loadThread,
   refresh,
   toast,
   open,
@@ -41,28 +42,21 @@ const folders = {
   Inbox: 'inbox',
   Starred: 'star',
   Sent: 'send',
-  Drafts: 'file-pen-line',
-  Archive: 'archive',
+  'All mail': 'mail',
   Trash: 'trash-2',
 };
 const symbols = {
   Social: 'users',
   Updates: 'bell',
   Forums: 'messages-square',
-  Shopping: 'shopping-bag',
   Promotions: 'ticket',
 };
 function navigation() {
-  const counts = {
-    Inbox: state.mails.filter((m) => m.folder === 'Inbox' && m.unread).length,
-    Starred: state.mails.filter((m) => m.folder !== 'Trash' && m.starred).length,
-    Drafts: state.mails.filter((m) => m.folder === 'Drafts').length,
-  };
   function item(name, symbol, folder = name) {
-    const count = counts[folder];
-    return `<button class="nav" data-folder="${esc(folder)}" title="${esc(name)}${count ? ' (' + count + ')' : ''}"
-      aria-current="${!state.search && state.folder === folder}" aria-label="${esc(name)}">
-      ${icon(symbol)}<span>${esc(name)}</span>${count ? `<b>${count}</b>` : ''}</button>`;
+
+    return `<button class="nav" data-folder="${esc(folder)}" title="${esc(name)}"
+      aria-current="${state.folder === folder}" aria-label="${esc(name)}">
+      ${icon(symbol)}<span>${esc(name)}</span></button>`;
   }
   const top = sidebar.querySelector('nav')?.scrollTop || 0;
   sidebar.innerHTML = `
@@ -73,7 +67,7 @@ function navigation() {
       .map(([name, symbol]) => item(name, symbol))
       .join('')}
       <h2>Labels</h2>${labels.map((name) => item(name, symbols[name] || 'dot', 'label:' + name)).join('')}</nav>
-    <footer><small>${esc(email)}</small><button id="gear" class="nav" title="Settings" aria-label="Settings" popovertarget="settings">
+    <footer><small>Gmail</small><button id="gear" class="nav" title="Settings" aria-label="Settings" popovertarget="settings">
       ${icon('settings')}<span>Settings</span></button></footer>`;
   sidebar.querySelector('nav').scrollTop = top;
 }
@@ -109,17 +103,18 @@ function select(folder) {
   state.current = null;
   panes.reveal('list');
   list.reset();
-  refresh();
+  reload();
 }
 function open(mail) {
-  if (mail.folder === 'Drafts') return compose('draft', mail);
   if (state.current === mail) return back();
-  mail.unread = false;
+
   state.current = mail;
   panes.reveal('reader');
-  refresh();
+  loadThread(mail);
+  if (mail.unread && !mail.remoteDeleted) act('read', [mail]);
 }
 function back() {
+  thread?.abort();
   state.current = null;
   panes.reveal('list');
   refresh();
@@ -129,31 +124,122 @@ function compose(mode = 'new', mail) {
   composer.open(mode, mail);
 }
 
-const moves = { archive: 'Archive', trash: 'Trash', restore: 'Inbox' };
-const responses = {
-  archive: 'archived',
-  trash: 'moved to Trash',
-  restore: 'moved to Inbox',
-  delete: 'deleted forever',
-  discard: 'discarded',
-  read: 'marked read',
-  unread: 'marked unread',
-};
-function act(action, items, bulk = false) {
-  if (!items.length) return;
-  if (action === 'delete' || action === 'discard') {
-    state.mails = state.mails.filter((m) => !items.includes(m));
-  } else {
-    for (const mail of items) {
-      if (action === 'star') mail.starred = !mail.starred;
-      if (action === 'read' || action === 'unread') mail.unread = action === 'unread';
-      if (moves[action]) mail.folder = moves[action];
+let query, cursor, thread;
+function reload() {
+  thread?.abort();
+  query?.abort();
+  query = new AbortController();
+  cursor = null;
+  state.mails = [];
+  state.current = null;
+  state.loading = false;
+  state.hasMore = false;
+  return more();
+}
+
+function filters() {
+  const params = new URLSearchParams({ limit: '50' });
+  const folder = state.folder;
+  if (folder.startsWith('label:')) params.set('label', 'CATEGORY_' + folder.slice(6).toUpperCase());
+  else if (['Inbox', 'Sent', 'Trash'].includes(folder)) params.set('label', folder.toUpperCase());
+  const starred = folder === 'Starred' ? true : state.isStarred;
+  if (starred !== undefined) params.set('isStarred', String(starred));
+  if (state.isRead !== undefined) params.set('isRead', String(state.isRead));
+  return params;
+}
+
+async function more() {
+  if (state.loading) return;
+  const { signal } = query;
+  const params = filters();
+  if (cursor) params.set('cursor', cursor);
+  state.error = '';
+  state.loading = true;
+  refresh();
+  try {
+    const page = await fetchPage('/api/v1/messages', params, signal);
+    if (signal.aborted) return;
+    if (page.cursor && page.cursor === cursor) {
+      state.hasMore = false;
+      throw Error('The server repeated a page. Refresh to start again.');
+    }
+    const ids = new Set(state.mails.map(mail => mail.id));
+    state.mails.push(...page.mails.filter(mail => !ids.has(mail.id)));
+    cursor = page.cursor;
+    state.hasMore = !!cursor;
+  } catch (error) {
+    if (!signal.aborted) {
+      if (error.code === 'INVALID_CURSOR') state.hasMore = false;
+      state.error = error.message;
+    }
+  } finally {
+    if (!signal.aborted) {
+      state.loading = false;
+      refresh();
     }
   }
-  const moved = action in moves || action === 'delete' || action === 'discard';
-  if (moved || items.length > 1 || bulk) toast(items.length + ' ' + responses[action] + '.');
-  if (moved && items.includes(state.current)) back();
-  else refresh();
+}
+
+async function loadThread(mail) {
+  thread?.abort();
+  thread = new AbortController();
+  const { signal } = thread;
+  mail.threadError = '';
+  mail.loadingThread = true;
+  refresh();
+  const params = new URLSearchParams({ limit: '50' });
+  const messages = [];
+  const seen = new Set();
+  try {
+    do {
+      const page = await fetchPage('/api/v1/threads/' + encodeURIComponent(mail.threadId), params, signal);
+      if (signal.aborted) return;
+      messages.push(...page.mails);
+      if (!page.cursor) break;
+      if (seen.has(page.cursor)) throw Error('Invalid thread cursor.');
+      seen.add(page.cursor);
+      params.set('cursor', page.cursor);
+    } while (true);
+    mail.messages = messages.reverse();
+  } catch (error) {
+    if (!signal.aborted) mail.threadError = error.message;
+  } finally {
+    if (!signal.aborted) mail.loadingThread = false;
+    if (!signal.aborted && state.current === mail) reader.render();
+  }
+}
+
+async function act(action, items) {
+  if (!['read', 'unread'].includes(action)) return;
+  const { signal } = query;
+  let pending = false;
+  for (const mail of items) {
+    if (signal.aborted) return;
+    if (mail.saving || mail.remoteDeleted || (!state.mails.includes(mail) && state.current !== mail)) continue;
+    mail.saving = true;
+    try {
+      const result = await api('/api/v1/messages/' + encodeURIComponent(mail.id) + '/read',
+        { method: 'PATCH', body: { isRead: action === 'read' } });
+      if (signal.aborted) return;
+      if (result.id !== mail.id || typeof result.isRead !== 'boolean') throw Error('Invalid read status.');
+      mail.isRead = result.isRead;
+      mail.unread = !result.isRead;
+      mail.labels = mail.labels.filter(label => label !== 'UNREAD');
+      if (mail.unread) mail.labels.push('UNREAD');
+      mail.labelIds = mail.labels;
+      pending ||= result.syncStatus === 'pending';
+      if (state.isRead !== undefined && state.isRead !== result.isRead)
+        state.mails = state.mails.filter(item => item !== mail);
+    } catch (error) {
+      if (signal.aborted) return;
+      toast(error.message);
+      break;
+    } finally {
+      mail.saving = false;
+    }
+  }
+  if (pending) toast('Gmail updated. Local sync pending.');
+  refresh();
 }
 
 let prefixUntil = 0;
@@ -172,7 +258,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (mobile() || e.target.closest('input,textarea,select,[contenteditable]') || e.altKey) return;
   if ((e.metaKey || e.ctrlKey) && key.toLowerCase() !== 'k') return;
-  const go = { i: 'Inbox', s: 'Starred', t: 'Sent', d: 'Drafts', a: 'Archive' };
+  const go = { i: 'Inbox', s: 'Starred', t: 'Sent' };
   if (prefixUntil > performance.now() && Object.hasOwn(go, key)) {
     prefixUntil = 0;
     return select(go[key]);
@@ -182,11 +268,7 @@ document.addEventListener('keydown', (e) => {
     prefixUntil = performance.now() + 1200;
     return;
   }
-  if (key === '/' || e.metaKey || e.ctrlKey) {
-    e.preventDefault();
-    panes.reveal('list');
-    return list.search();
-  }
+  if (e.metaKey || e.ctrlKey) return;
   if (key === '?') return help.showModal();
   if (key === 'c') return compose();
   if (key === 'r' && state.current && state.current.folder !== 'Drafts')
@@ -200,22 +282,27 @@ document.addEventListener('keydown', (e) => {
   if (key === 'o') return list.openFocused();
   const mail = list.focused() || state.current;
   if (!mail) return;
-  if (key === '#' && mail.folder !== 'Trash') act(mail.folder === 'Drafts' ? 'discard' : 'trash', [mail]);
-  if (mail.folder === 'Drafts') return;
-  if (key === 'e' && mail.folder !== 'Trash') act('archive', [mail]);
-  if (key === 's') act('star', [mail]);
   if (key === 'u') act('unread', [mail]);
 });
 
-function signOut() {
-  reader.clearWindows();
-  state.mails = mailbox();
-  select('Inbox');
+function signOut(reason) {
   shell.hidden = true;
-  splash.hidden = false;
-  splash.style.opacity = 1;
-  byId('toast').textContent = '';
+  query?.abort();
+  thread?.abort();
+  try {
+    localStorage.removeItem('jwt');
+    sessionStorage.removeItem('vm-glass-login');
+  } finally {
+    location.replace(reason === 'expired' ? '/glass/?session=expired' : '/glass/');
+  }
 }
+window.addEventListener('sessionexpired', () => signOut('expired'));
+window.addEventListener('storage', event => {
+  if (!event.key || event.key === 'jwt') location.reload();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
 
 byId('waves').innerHTML = Array.from(
   { length: 48 },
@@ -223,18 +310,25 @@ byId('waves').innerHTML = Array.from(
     `<path d="M-30 ${240 + i * 9} C 280 ${260 - i * 3}, 340 ${720 + i * 2}, 720 450 S 1150 ${735 + i * 3}, 1470 ${660 - i * 9}"
    stroke="currentColor" stroke-opacity=".26" stroke-width=".9" fill="none"/>`,
 ).join('');
-setTimeout(() => {
+if (session()) {
+  splash.hidden = true;
+  shell.hidden = false;
+  reload();
+} else {
+  if (new URLSearchParams(location.search).get('session') === 'expired') {
+    history.replaceState(null, '', '/glass/');
+    const notice = splash.querySelector('small');
+    notice.setAttribute('role', 'status');
+    notice.textContent = 'Your session has expired. Sign in again.';
+  }
   splash.querySelector('.progress').hidden = true;
   byId('enter').hidden = false;
-}, 1250);
+}
 byId('enter').onclick = () => {
-  splash.style.opacity = 0;
-  setTimeout(
-    () => {
-      splash.hidden = true;
-      shell.hidden = false;
-      refresh();
-    },
-    matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 200,
-  );
+  try {
+    sessionStorage.setItem('vm-glass-login', '1');
+    location.assign('/api/v1/auth/google');
+  } catch {
+    splash.querySelector('small').textContent = 'Allow browser storage to sign in.';
+  }
 };

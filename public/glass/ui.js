@@ -15,7 +15,7 @@ export function esc(value) {
 export function icon(name, size = 18) {
   return `<svg width="${size}" height="${size}" aria-hidden="true" fill="none"
     stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-    <use href="./assets/icons.svg#${esc(name)}" width="100%" height="100%"/></svg>`;
+    <use href="/glass/assets/icons.svg#${esc(name)}" width="100%" height="100%"/></svg>`;
 }
 
 export function btn(name, title, action) {

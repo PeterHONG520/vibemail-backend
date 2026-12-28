@@ -29,9 +29,21 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code }),
     });
+    if (response.status === 401 && window.sessionStorage?.getItem('vm-glass-login') === '1') {
+      sessionStorage.removeItem('vm-glass-login');
+      localStorage.removeItem('jwt');
+      location.replace('/glass/?session=expired');
+      return;
+    }
     const result = await response.json();
     if (!response.ok || typeof result.accessToken !== 'string' || !result.accessToken ||
         !Number.isSafeInteger(result.expiresIn) || result.expiresIn <= 0) throw Error();
+    if (window.sessionStorage?.getItem('vm-glass-login') === '1') {
+      sessionStorage.removeItem('vm-glass-login');
+      localStorage.setItem('jwt', result.accessToken);
+      location.replace('/glass/');
+      return;
+    }
     token = result.accessToken;
     title.textContent = '登录成功';
     const expiry = new Date(Date.now() + result.expiresIn * 1000);

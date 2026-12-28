@@ -6,11 +6,8 @@ const keys = [
   ['j / ↓ · k / ↑', 'Next / Previous'],
   ['Enter / o', 'Open'],
   ['g i · g s · g t', 'Inbox / Starred / Sent'],
-  ['g d · g a', 'Drafts / Archive'],
   ['c · r', 'Compose / Reply'],
-  ['s · e', 'Star / Archive'],
-  ['# · u', 'Delete / Mark unread'],
-  ['/ · ⌘K · Ctrl K', 'Search'],
+  ['u', 'Mark unread'],
   ['?', 'Shortcuts'],
   ['Esc', 'Close current layer'],
 ];

@@ -6,9 +6,11 @@ async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(4000);
   const errors = [];
+  let expecting401 = false;
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (expecting401 && message.text().includes('401')) return;
+    if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
   });
   const el = (selector) => page.locator(selector).first();
   const click = (selector) => el(selector).click();
@@ -16,52 +18,104 @@ async function run(browser) {
   const shown = (selector) => el(selector).waitFor();
   const count = (selector) => page.locator(selector).count();
   const viewport = (width) => page.setViewportSize({ width, height: 800 });
-  await page.goto(process.argv[2] || 'http://127.0.0.1:48763/glass/');
+  const start = process.argv[2] || 'http://127.0.0.1:48763/glass/';
+  const origin = new URL(start).origin;
+  assert.equal(new URL(start).hostname, '127.0.0.1');
+  const calls = [];
+  const sends = [];
+  const row = { id: 'm', threadId: 't', from: 'Sam <sam@example.org>', to: ['test@example.org'],
+    isRead: false, isStarred: false, subject: 'Hello', snippet: 'Preview',
+    internalDate: '2026-01-01T12:00:00Z', labelIds: ['INBOX'], sentByApp: false, remoteDeleted: false };
+  await page.route('**/oauth/callback?*', async route => {
+    const response = await page.request.get(origin + '/index.html');
+    await route.fulfill({ response });
+  });
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    calls.push(pathname + '?' + searchParams);
+    if (pathname === '/api/v1/auth/google')
+      return route.fulfill({ contentType: 'text/html', body: '<script>location.replace("/oauth/callback?code=test")</script>' });
+    if (pathname === '/api/v1/oauth/token') {
+      assert.deepEqual(request.postDataJSON(), { code: 'test' });
+      return route.fulfill({ json: { accessToken: 'glass-test', expiresIn: 3600 } });
+    }
+    if (pathname === '/api/v1/realtime') {
+      assert.match(request.headers().authorization, /^Bearer (glass-test|expired-test)$/);
+      return route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' });
+    }
+    assert.equal(request.headers().authorization, 'Bearer glass-test');
+    if (pathname === '/api/v1/messages/send') {
+      sends.push(request);
+      return route.fulfill({ status: 201, json: { id: 'sent', threadId: 't', syncStatus: 'stored' } });
+    }
+    if (request.method() === 'PATCH') {
+      row.isRead = request.postDataJSON().isRead;
+      return route.fulfill({ json: { id: pathname.split('/')[4], isRead: row.isRead, syncStatus: 'stored' } });
+    }
+    if (pathname.startsWith('/api/v1/threads/')) {
+      const html = pathname.endsWith('/t2');
+      return route.fulfill({ json: { messages: [{ ...row, bodyPlain: html ? null : 'Text body',
+        bodyHtml: '<p>Formatted</p><script>alert(1)</script><img src="/tracker">' }],
+        nextCursor: null, hasMore: false } });
+    }
+    assert.equal(pathname, '/api/v1/messages');
+    const next = searchParams.has('cursor');
+    return route.fulfill({ json: { messages: next ? [{ ...row, id: 'm2', threadId: 't2' }] : [row],
+      nextCursor: next ? null : 'cursor-1', hasMore: !next } });
+  });
+  await page.goto(start);
   await click('#enter');
   await shown('.ml-open');
-  assert.equal(await count('.ml-row'), 50);
-  await click('[data-action=refresh]');
-  assert.equal(await count('.ml-skeleton'), 7);
+  assert(calls.includes('/api/v1/messages?limit=50&label=INBOX'));
+  const sent = page.waitForRequest(r => r.url().includes('label=SENT'));
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/v1/messages?*label=SENT*', async route => {
+    await delayed;
+    await route.fulfill({ json: { messages: [], nextCursor: null, hasMore: false } });
+  }, { times: 1 });
+  await click('[data-folder=Sent]');
+  await sent;
+  await click('[data-folder=Inbox]');
   await shown('.ml-open');
+  release();
   await click('.ml-load');
-  assert.equal(await count('.ml-row'), 58);
-  await press('/');
-  await el('.ml-search input').fill('northstar');
-  assert.equal(await count('.ml-row'), 1);
-  await press('Escape');
-  await press('j');
-  await press('Enter');
+  await page.locator('.ml-row').nth(1).waitFor();
+  assert(calls.some(call => call.includes('cursor=cursor-1')));
+  await click('.ml-open');
   await shown('.thread-plain');
-  await click('.thread-mode:not([hidden]) button:last-child');
-  assert.equal(await el('.thread-html').getAttribute('sandbox'), '');
+  assert.equal(await el('.thread-plain').textContent(), 'Text body');
+  assert.equal(await el('[title="View in Gmail"]').getAttribute('href'), 'https://mail.google.com/mail/u/0/#all/t');
+  await click('.reader-tools .thread-mode button:last-child');
+  await shown('.thread-html');
+  await click('.reader-tools .thread-mode button:first-child');
+  await shown('.thread-plain');
   await click('[data-action=pop]');
   await shown('.thread-window');
   await click('[title="Close window"]');
+  await page.locator('.ml-open').nth(1).click();
+  await shown('.thread-html');
+  assert.equal(await el('.thread-html').getAttribute('sandbox'), 'allow-same-origin');
+  assert.doesNotMatch(await el('.thread-html').getAttribute('srcdoc'), /tracker|alert/);
+  await click('[data-action=unreadOnly]');
+  await shown('.ml-open');
+  assert(calls.some(call => call.includes('isRead=false')));
+  await click('[data-folder=Starred]');
+  await shown('.ml-open');
+  assert(calls.some(call => call.endsWith('limit=50&isStarred=true')));
   await click('.ml-open');
+  await shown('.thread-plain');
   await click('.reader-reply');
   await el('textarea').fill('See you at two.');
-  await click('[data-action=save]');
-  await click('[data-folder=Drafts]');
-  await click('.ml-open');
-  assert.equal(await el('textarea').inputValue(), 'See you at two.');
   await click('[data-action=send]');
-
   await page.locator('.compose-drawer').waitFor({ state: 'detached' });
-  await click('[data-folder=Sent]');
-  await click('.ml-open');
-  assert.equal(await el('.thread-plain').textContent(), 'See you at two.');
+  assert.deepEqual(sends[0].postDataJSON(), { to: 'sam@example.org', subject: 'Hello', body: 'See you at two.', threadId: 't' });
+  assert(sends[0].headers()['idempotency-key']);
   await click('#new');
   await click('[data-action=send]');
   await shown('.compose-error');
   await press('Escape');
-  await click('[data-folder=Inbox]');
-  await el('.ml-row').hover();
-  await click('.ml-check');
-  await click('.ml-bulk [data-action=archive]');
-  await click('[data-folder=Archive]');
-  assert.match(await el('.ml-subject').textContent(), /Northstar/);
-  await click('.ml-open');
-  await click('[data-action=restore]');
   await click('[data-folder=Inbox]');
   await press('?');
   await shown('#help');
@@ -75,7 +129,6 @@ async function run(browser) {
   await click('#list [data-action=collapse]');
   await shown('#list-rail');
   await page.reload();
-  await click('#enter');
   await shown('#list-rail');
   assert.equal(await el('#sidebar').evaluate((n) => n.offsetWidth), 56);
   assert.equal(await el('html').getAttribute('data-theme'), 'light');
@@ -102,16 +155,28 @@ async function run(browser) {
   await click('[data-action=compose]');
   await el('#compose-to').fill('demo@example.com');
   await el('#compose-subject').fill('Hello');
-  await page.context().setOffline(true);
+  await el('textarea').fill('Hello');
+  await page.route('**/api/v1/messages/send', route => route.abort(), { times: 1 });
   await click('[data-action=send]');
   await shown('.compose-error button');
-  await page.context().setOffline(false);
+
   await click('.compose-error button');
   await page.locator('.compose-drawer').waitFor({ state: 'detached' });
   await click('#list [data-action=menu]');
   await click('#gear');
   await click('#logout');
   await shown('#enter');
+  assert.equal(await page.evaluate(() => localStorage.getItem('jwt')), null);
+  expecting401 = true;
+  await page.route('**/api/v1/messages?*', route => route.fulfill({
+    status: 401, json: { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } },
+  }), { times: 1 });
+  await page.evaluate(() => localStorage.setItem('jwt', 'expired-test'));
+  await page.reload();
+  await shown('#enter');
+  assert.equal(await page.evaluate(() => localStorage.getItem('jwt')), null);
+  assert.equal(await page.locator('.ml-row').count(), 0);
+  assert.match(await el('#splash small').textContent(), /session has expired/);
   assert.deepEqual(errors, []);
   console.log('Glass browser smoke checks passed');
 }

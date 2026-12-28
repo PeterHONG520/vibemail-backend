@@ -18,15 +18,22 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-export interface Message {
+export interface MessageSummary {
   id: string;
   threadId: string;
-  from: string;
+  from: string | null;
   to: string[];
   subject: string;
-  date: string;
-  labels: string[];
+  internalDate: string;
+  labelIds: string[];
+  isRead: boolean;
+  isStarred: boolean;
+  sentByApp: boolean;
+  remoteDeleted: boolean;
   snippet: string;
+}
+
+export interface Message extends MessageSummary {
   bodyPlain: string | null;
   bodyHtml: string | null;
 }
@@ -39,7 +46,7 @@ export interface Subscription {
 export interface EmailProvider extends ProviderAuth {
   listMessages(userId: string, options: {
     cursor?: string; limit: number; label?: string; isRead?: boolean; isStarred?: boolean;
-  }): Promise<Page<Omit<Message, 'bodyPlain' | 'bodyHtml'>>>;
+  }): Promise<Page<MessageSummary>>;
   getMessage(userId: string, id: string): Promise<Message>;
   getThread(userId: string, threadId: string): Promise<Message[]>;
   sendMessage(userId: string, input: {

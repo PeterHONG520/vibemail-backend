@@ -78,6 +78,13 @@
 .thread-toggle[aria-expanded='true'] > svg {
   transform: rotate(180deg);
 }
+.reader-format {
+  display: contents;
+}
+.thread-stack .thread-card[aria-current]:not(:only-child) {
+  outline: 1px solid var(--accent-edge);
+  outline-offset: -1px;
+}
 .thread-mode {
   position: relative;
   display: inline-flex;
@@ -240,7 +247,10 @@
 .reader-tools .icon {
   text-decoration: none;
 }
-.reader-tools.is-starred [data-action='star'] svg {
+.reader-tools .reader-star {
+  cursor: default;
+}
+.reader-tools.is-starred .reader-star svg {
   color: var(--accent);
   fill: currentColor;
 }
@@ -425,6 +435,8 @@
     margin-right: auto;
   }
   .thread-mode button {
+    min-width: 44px;
+    padding-inline: 4px;
     min-height: 44px;
   }
   .reader-scroll {

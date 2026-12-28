@@ -1,4 +1,5 @@
 import { btn, esc, icon } from './ui.js';
+import { api } from './lib/api.js';
 import { cards } from './reader.js';
 
 function setupHeight(dialog) {
@@ -44,19 +45,19 @@ function setupHeight(dialog) {
 
 export function initCompose(ctx) {
   let active;
-  let nextId = 0;
   const close = () => active?.close();
   const isOpen = () => Boolean(active?.open);
 
   function open(mode = 'new', mail) {
     if (isOpen()) return;
-    const { state } = ctx;
-    const draft = mode === 'draft';
+    if (mode === 'draft') return ctx.toast('Draft editing is unavailable.');
     const reply = mode === 'reply';
-    const original = reply ? mail : state.mails.find((item) => item.id === mail?.replyTo);
-    const locked = reply ? (mail.email === state.email ? mail.to[0] : mail.email) : null;
-    const recipients = draft ? [...mail.to] : locked ? [locked] : [];
-    const title = { new: 'New message', reply: 'Reply', draft: 'Edit draft' }[mode];
+    const locked = reply ? (mail.folder === 'Sent' ? mail.to?.[0] : mail.email) : null;
+    if (reply && (!locked || !mail.threadId || !mail.subject?.trim())) {
+      return ctx.toast('Cannot reply to this message. Compose a new message instead.');
+    }
+    let address = locked || '';
+    const title = reply ? 'Reply' : 'New message';
     const dialog = document.createElement('dialog');
     dialog.className = 'compose-drawer';
     dialog.setAttribute('aria-labelledby', 'compose-title');
@@ -82,18 +83,12 @@ export function initCompose(ctx) {
           <label for="compose-subject">Subject</label><input id="compose-subject">
         </div>
         <textarea aria-label="Body" placeholder="Write your message…"></textarea>
-        ${original ? '<details><summary>Quoted conversation</summary></details>' : ''}
+        ${reply && mail.messages?.length ? '<details><summary>Quoted conversation</summary></details>' : ''}
       </div>
       <footer>
         <button class="primary" data-action="send">${icon('send')}<span>Send</span></button>
-        <button class="secondary" data-action="save">Save draft</button>
-        ${
-          draft
-            ? `<button data-action="discard" aria-label="Delete draft" title="Delete draft">
-          ${icon('trash-2')}<span>Delete draft</span></button>`
-            : ''
-        }
-        <button class="icon" title="Attachments unavailable in preview" aria-label="Attach" disabled>
+        <button class="secondary" title="Drafts unavailable" disabled>Save draft</button>
+        <button class="icon" title="Attachments unavailable" aria-label="Attach" disabled>
           ${icon('paperclip')}</button>
       </footer>`;
     active = dialog;
@@ -105,46 +100,38 @@ export function initCompose(ctx) {
     const error = find('.compose-error');
     const retry = error.querySelector('button');
     const send = find('[data-action=send]');
-    const save = find('[data-action=save]');
-    const discard = find('[data-action=discard]');
+    const dismiss = find('[data-action=close]');
+    let lastRequest;
+    let pending = false;
+    let uncertain = false;
 
     function renderChips() {
-      chips.innerHTML = recipients
-        .map(
-          (address) => `
-        <span class="compose-chip">
-          ${
-            address === locked
-              ? `${icon('lock-keyhole', 13)}<span>${esc(address)}</span>`
-              : `<button title="Edit recipient">${esc(address)}</button>
-               <button aria-label="Remove ${esc(address)}">${icon('x', 13)}</button>`
-          }
-        </span>`,
-        )
-        .join('');
-      [...chips.children].forEach((chip, index) => {
-        const [edit, remove] = chip.querySelectorAll('button');
-        if (!edit) return;
-        edit.onclick = () => {
-          commit();
-          to.value = recipients.splice(index, 1)[0];
-          renderChips();
-          to.focus();
-        };
-        remove.onclick = () => {
-          commit();
-          recipients.splice(index, 1);
-          renderChips();
-          to.focus();
-        };
-      });
+      to.hidden = Boolean(address);
+      chips.replaceChildren();
+      if (!address) return;
+      const label = esc(address);
+      chips.innerHTML = `<span class="compose-chip">${reply
+        ? `${icon('lock-keyhole', 13)}<span>${label}</span>`
+        : `<button title="Edit recipient">${label}</button>
+           <button aria-label="Remove ${label}">${icon('x', 13)}</button>`}</span>`;
+      if (!reply) {
+        const [edit, remove] = chips.querySelectorAll('button');
+        edit.onclick = () => editRecipient(address);
+        remove.onclick = () => editRecipient('');
+      }
+    }
+
+    function editRecipient(value) {
+      resetError();
+      to.value = value;
+      address = '';
+      renderChips();
+      to.focus();
     }
 
     function commit() {
-      if (!to.value) return;
-      for (const address of to.value.split(',').map((item) => item.trim())) {
-        if (address && !recipients.includes(address)) recipients.push(address);
-      }
+      if (!to.value.trim() || address) return;
+      address = to.value.trim();
       to.value = '';
       renderChips();
     }
@@ -153,6 +140,7 @@ export function initCompose(ctx) {
       error.hidden = true;
       to.removeAttribute('aria-invalid');
       subject.removeAttribute('aria-invalid');
+      body.removeAttribute('aria-invalid');
     }
 
     function report(message, canRetry = false) {
@@ -167,94 +155,94 @@ export function initCompose(ctx) {
         commit();
       }
     };
-    to.onblur = (event) => {
-      // 点击已有胶囊时延后提交，避免重绘移除点击目标。
-      if (!chips.contains(event.relatedTarget)) commit();
-    };
-    to.oninput = subject.oninput = resetError;
-    if (reply) subject.value = 'Re: ' + mail.subject.replace(/^re:\s*/i, '');
-    if (draft) {
+    to.onblur = commit;
+    to.oninput = subject.oninput = body.oninput = resetError;
+    if (reply) {
+      // Gmail 线程校验要求与父邮件主题完全一致。
       subject.value = mail.subject;
-      body.value = mail.messages.at(-1)?.text ?? '';
+      subject.readOnly = true;
+      if (mail.messages?.length) find('details').append(cards(mail.messages));
     }
-    if (original) find('details').append(cards(original.messages));
     renderChips();
 
-    function finish(sending) {
-      const message = { sender: 'Me', email: state.email, date: 'Just now', text: body.value };
-      const messages = [...(original?.messages ?? []), message];
-      const item = {
-        id: draft && !sending ? mail.id : `local-${++nextId}`,
-        folder: sending ? 'Sent' : 'Drafts',
-        sender: message.sender,
-        email: message.email,
-        to: recipients,
-        subject: subject.value.trim(),
-        snippet: body.value.trim().slice(0, 240),
-        time: 'Now',
-        unread: false,
-        starred: draft && mail.starred,
-        labels: draft ? [...mail.labels] : [],
-        messages,
-      };
-      if (original) {
-        if (sending) original.messages.push(message);
-        else item.replyTo = original.id;
-      }
-      if (draft) {
-        state.mails = state.mails.filter((item) => item.id !== mail.id);
-        if (state.current === mail) state.current = null;
-      }
-      state.mails.unshift(item);
-      close();
-      ctx.refresh();
-      const n = recipients.length;
-      ctx.toast(sending ? `Message sent to ${n} recipient${n === 1 ? '' : 's'}.` : 'Draft saved.');
+    function setPending(value) {
+      pending = value;
+      send.disabled = pending || uncertain;
+      dismiss.disabled = retry.disabled = pending;
+      to.readOnly = body.readOnly = pending || uncertain;
+      subject.readOnly = reply || pending || uncertain;
+      chips.inert = pending || uncertain;
+      send.querySelector('span').textContent = pending ? 'Sending…' : 'Send';
     }
 
-    send.onclick = retry.onclick = () => {
+    dialog.oncancel = (event) => {
+      if (pending) event.preventDefault();
+    };
+    send.onclick = retry.onclick = async () => {
+      if (pending || uncertain) return;
       commit();
       resetError();
-      if (!recipients.length || !subject.value.trim()) {
-        report('Add at least one recipient and a subject.');
-        if (!recipients.length) to.setAttribute('aria-invalid', 'true');
-        if (!subject.value.trim()) subject.setAttribute('aria-invalid', 'true');
-        (recipients.length ? subject : to).focus();
+      const bytes = new TextEncoder();
+      const invalid = [
+        [to, !address || !/^[^\s,;@]+@[^\s,;@]+\.[^\s,;@]+$/.test(address),
+          'Enter one valid email address.'],
+        [subject, !subject.value.trim() || bytes.encode(subject.value).length > 998,
+          'Enter a subject of up to 998 bytes.'],
+        [body, !body.value.trim() || bytes.encode(body.value).length > 512 * 1024,
+          'Enter a message of up to 512 KiB.'],
+      ].find(([, failed]) => failed);
+      if (invalid) {
+        const [field, , message] = invalid;
+        if (field === to && address && !reply) {
+          editRecipient(address);
+        }
+        report(message);
+        field.setAttribute('aria-invalid', 'true');
+        field.focus();
         return;
       }
-      const setPending = (pending) => {
-        send.disabled = save.disabled = pending;
-        if (discard) discard.disabled = pending;
-        to.readOnly = subject.readOnly = body.readOnly = pending;
-        chips.inert = pending;
-        send.querySelector('span').textContent = pending ? 'Sending…' : 'Send';
-      };
+
+      const payload = { to: address, subject: subject.value, body: body.value };
+      if (reply) payload.threadId = mail.threadId;
+      // 相同内容的手动重试沿用原键，避免网络中断后重复投递。
+      const signature = JSON.stringify(payload);
+      if (lastRequest?.signature !== signature) lastRequest = { signature, key: crypto.randomUUID() };
       setPending(true);
-      setTimeout(() => {
-        if (!dialog.open) return;
-        if (!navigator.onLine) {
-          setPending(false);
-          report("Couldn't send. Check your connection and try again.", true);
-          return;
+      let receipt;
+      try {
+        receipt = await api('/api/v1/messages/send', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': lastRequest.key },
+          body: payload,
+        });
+        if (!receipt?.id || !receipt.threadId || !['pending', 'stored'].includes(receipt.syncStatus)) {
+          throw Object.assign(Error('Invalid delivery receipt'), { code: 'SEND_OUTCOME_UNKNOWN' });
         }
-        finish(true);
-      }, 450);
+      } catch (failure) {
+        uncertain = failure.code === 'SEND_OUTCOME_UNKNOWN';
+        if (uncertain) {
+          report('Delivery is uncertain. Check Sent in Gmail before composing another message.');
+        } else {
+          report(failure.message, failure.retryable || failure.code === 'SEND_IN_PROGRESS');
+        }
+        return;
+      } finally {
+        setPending(false);
+      }
+      dialog.close();
+      ctx.toast(receipt.syncStatus === 'pending' ? 'Message sent. Sync pending.' : 'Message sent.');
+      try {
+        await ctx.reload();
+      } catch {
+        ctx.toast('Message sent. Refresh to update the mailbox.');
+      }
     };
-    save.onclick = () => {
-      commit();
-      finish(false);
-    };
-    if (discard)
-      discard.onclick = () => {
-        close();
-        ctx.act('discard', [mail]);
-      };
-    find('[data-action=close]').onclick = close;
+    dismiss.onclick = close;
     dialog.onclose = () => {
       dialog.remove();
       if (active === dialog) active = null;
     };
-    (reply || draft ? body : to).autofocus = true;
+    (reply ? body : to).autofocus = true;
     document.body.append(dialog);
     setupHeight(dialog);
     dialog.showModal();
