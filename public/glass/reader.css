@@ -446,3 +446,31 @@
 
 .window-actions { display: flex; gap: 4px; margin-right: 18px; }
 .window-actions [data-action="unstar"] svg { fill: currentColor; }
+
+.thread-html { min-width: 0; min-height: 0; }
+.thread-plain .expand-url,
+.image-notice button {
+  color: var(--accent);
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.thread-plain .expand-url {
+  display: inline;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.image-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.image-notice button { flex: none; }

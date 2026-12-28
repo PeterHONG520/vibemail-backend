@@ -20,9 +20,16 @@ async function run(browser) {
   const viewport = (width) => page.setViewportSize({ width, height: 800 });
   const start = process.argv[2] || 'http://127.0.0.1:48763/glass/';
   const origin = new URL(start).origin;
-  assert.equal(new URL(start).hostname, '127.0.0.1');
+  assert(['127.0.0.1', 'localhost'].includes(new URL(start).hostname));
   const calls = [];
   const sends = [];
+  let imageLoads = 0;
+  await page.route('https://images.example.org/photo.png', async route => {
+    imageLoads++;
+    assert.equal(route.request().headers().referer, undefined);
+    await route.fulfill({ contentType: 'image/png', body: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
+  });
   let draft;
   let live = false;
   const row = { id: 'm', threadId: 't', from: 'Sam <sam@example.org>', to: ['test@example.org'],
@@ -79,7 +86,9 @@ async function run(browser) {
     if (pathname.startsWith('/api/v1/threads/')) {
       const html = pathname.endsWith('/t2');
       return route.fulfill({ json: { messages: [{ ...row, bodyPlain: html ? null : 'Text body',
-        bodyHtml: '<p>Formatted</p><script>alert(1)</script><img src="/tracker">' }],
+        bodyHtml: '<style>.brand{color:#123456}</style><div style="display:none">Hidden preview</div>' +
+          '<table width="1200"><tr><td class="brand">Formatted</td></tr></table>' +
+          '<script>alert(1)</script><img src="/tracker"><img src="https://images.example.org/photo.png" width="240">' }],
         nextCursor: null, hasMore: false } });
     }
     assert.equal(pathname, searchParams.has('q') ? '/api/v1/messages/search' : '/api/v1/messages');
@@ -92,6 +101,7 @@ async function run(browser) {
       nextCursor: next ? null : 'cursor-1', hasMore: !next } });
   });
   await page.goto(start);
+  if (origin === 'http://127.0.0.1:3000') await page.waitForURL('http://localhost:3000/glass/');
   await click('#enter');
   await shown('.ml-open');
   assert(calls.includes('/api/v1/messages?limit=50&label=INBOX'));
@@ -134,6 +144,18 @@ async function run(browser) {
   assert.equal(await el('[title="View in Gmail"]').getAttribute('href'), 'https://mail.google.com/mail/u/0/#all/t');
   await click('.reader-tools .thread-mode button:last-child');
   await shown('.thread-html');
+  const frame = page.frameLocator('.thread-html');
+  await frame.locator('.brand').waitFor();
+  assert.equal(await frame.locator('.brand').evaluate(node => getComputedStyle(node).color), 'rgb(18, 52, 86)');
+  assert.equal(await frame.locator('body').innerText(), 'Formatted');
+  assert.equal(imageLoads, 0);
+  await click('.image-notice button');
+  await frame.locator('img').waitFor({ state: 'attached' });
+  await frame.locator('img').evaluate(img => img.decode());
+  assert.equal(imageLoads, 1);
+  await click('.image-notice button');
+  await frame.locator('.brand').waitFor();
+  assert.equal(await frame.locator('img').count(), 0);
   await click('.reader-tools .thread-mode button:first-child');
   await shown('.thread-plain');
   await click('[data-action=pop]');
@@ -237,6 +259,15 @@ async function run(browser) {
   assert.equal(await page.evaluate(() => localStorage.getItem('jwt')), null);
   assert.equal(await page.locator('.ml-row').count(), 0);
   assert.match(await el('#splash small').textContent(), /session has expired/);
+  await page.evaluate(async () => {
+    const { cards } = await import('/glass/reader.js');
+    const bodyPlain = 'Before https://example.org/' + 'x'.repeat(140) + ' after';
+    const card = cards([{ date: new Date(), bodyPlain, bodyHtml: null }]);
+    const toggle = card.querySelector('.expand-url');
+    if (!toggle || !card.querySelector('.thread-mode button:last-child').disabled) throw Error('Missing controls');
+    toggle.click();
+    if (card.querySelector('.thread-plain').textContent !== bodyPlain) throw Error('Lost plain text');
+  });
   assert.deepEqual(errors, []);
   console.log('Glass browser smoke checks passed');
 }

@@ -1,41 +1,122 @@
 import { btn, esc, icon } from './ui.js';
 
-// 在惰性模板中解析，仅重建基本排版，丢弃 URL、样式和可执行内容。
-const formatting = new Set('p br hr div span b strong i em u s pre code blockquote h1 h2 h3 h4 h5 h6 ol ul li table thead tbody tfoot tr th td'.split(' '));
-const omit = new Set('script style noscript template iframe object embed svg math'.split(' '));
+// 在惰性模板中解析，仅重建排版元素，不复制可请求资源或触发事件的属性。
+const formatting = new Set(('p br hr div span b strong i em u s pre code blockquote h1 h2 h3 h4 h5 h6 ' +
+  'ol ul li table thead tbody tfoot tr th td caption center font small sup sub section article header footer').split(' '));
+const omit = new Set('script style noscript template iframe object embed svg math title'.split(' '));
+const attributes = ['class', 'id', 'align', 'valign', 'bgcolor', 'color', 'face', 'size',
+  'dir', 'width', 'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'border'];
 
-function safeBody(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  function render(node) {
-    if (node.nodeType === Node.TEXT_NODE) return esc(node.data);
-    const tag = node.localName;
-    if (omit.has(tag)) return '';
-    if (tag === 'img') return esc(node.getAttribute('alt'));
-    if (tag === 'br' || tag === 'hr') return '<' + tag + '>';
-    const content = Array.from(node.childNodes, render).join('');
-    return formatting.has(tag) ? '<' + tag + '>' + content + '</' + tag + '>' : content;
+function cleanStyle(style) {
+  const result = [];
+  for (const key of style) {
+    if (!/^(?:background-color|color|font(?:-.*)?|text-(?:align|decoration|transform|indent)|line-height|letter-spacing|border(?:-.*)?|padding(?:-.*)?|margin(?:-.*)?|width|max-width|display|visibility|white-space|vertical-align|list-style-type|direction)$/.test(key)) continue;
+    const value = style.getPropertyValue(key);
+    if (/[<>\\]|url\s*\(|image-set|expression/i.test(value)) continue;
+    result.push(key + ':' + value + (style.getPropertyPriority(key) ? '!important' : ''));
   }
-  return render(template.content);
+  return result.join(';');
 }
 
-function mailFrame(html) {
+function safeBody(html, allowImages) {
+  let remote = false;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const css = [];
+  // 只解析普通选择器规则，不加载 @import、字体、动画或外部图片。
+  for (const block of template.content.querySelectorAll('style')) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(block.textContent);
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSStyleRule) || !/^[\w.#, >-]+$/.test(rule.selectorText)) continue;
+      css.push(rule.selectorText + '{' + cleanStyle(rule.style) + '}');
+    }
+  }
+  function render(node) {
+    if (node.nodeType === Node.TEXT_NODE) return esc(node.data);
+    let tag = node.localName;
+    if (omit.has(tag) || node.hidden || node.style?.display === 'none') return '';
+    if (tag === 'img') {
+      const source = node.getAttribute('src')?.trim() || '';
+      const alt = esc(node.getAttribute('alt'));
+      const width = parseInt(node.getAttribute('width') || node.style.width, 10);
+      const height = parseInt(node.getAttribute('height') || node.style.height, 10);
+      if (width <= 1 || height <= 1) return '';
+      const inline = /^data:image\/(png|gif|jpe?g|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(source);
+      let src = source;
+      if (!inline) {
+        let url;
+        try { url = new URL(source.startsWith('//') ? 'https:' + source : source); }
+        catch { return alt; }
+        if (url.protocol !== 'https:' || url.username || url.password) return alt;
+        remote = true;
+        if (!allowImages) return alt;
+        src = url.href;
+      }
+      const size = width && /^\d+$/.test(node.getAttribute('width')) ? ' width="' + width + '"' : '';
+      return '<img referrerpolicy="no-referrer" alt="' + alt + '" src="' + esc(src) + '"' + size +
+        ' style="' + esc(cleanStyle(node.style)) + '">';
+    }
+    if (tag === 'br' || tag === 'hr') return '<' + tag + '>';
+    const content = Array.from(node.childNodes, render).join('');
+    if (tag === 'a') tag = 'span';
+    if (!formatting.has(tag)) return content;
+    const attrs = attributes.filter(key => node.hasAttribute(key))
+      .map(key => ' ' + key + '="' + esc(node.getAttribute(key)) + '"').join('');
+    return '<' + tag + attrs + ' style="' + esc(cleanStyle(node.style)) + '">' + content + '</' + tag + '>';
+  }
+  const body = '<style>' + css.join('\n') + '</style>' + render(template.content);
+  return { body, remote };
+}
+
+function mailFrame(html, allowImages) {
+  const { body, remote } = safeBody(html, allowImages);
   const frame = document.createElement('iframe');
   frame.title = 'Email HTML';
   frame.className = 'thread-html';
   frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.setAttribute('credentialless', '');
   frame.referrerPolicy = 'no-referrer';
-  // iframe 不授予脚本、表单或弹窗能力。
-  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; base-uri 'none'; form-action 'none'">
-    <meta name="viewport" content="width=device-width">${safeBody(html)}`;
-  return frame;
+  // 部分邮件用固定像素表格，在阅读窗实际溢出时才收紧其布局。
+  frame.onload = () => {
+    const doc = frame.contentDocument;
+    if (!doc?.body) return;
+    const fit = () => {
+      const root = doc.documentElement;
+      if (root.scrollWidth > root.clientWidth + 1) root.classList.add('compact');
+    };
+    fit();
+    frame.contentWindow.addEventListener('resize', () => {
+      doc.documentElement.classList.remove('compact');
+      fit();
+    });
+  };
+  frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; img-src data: ${allowImages ? 'https:' : ''}; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width">
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; color: #202124; font: 15px/1.55 system-ui,sans-serif; overflow-wrap: anywhere; }
+      table, div, pre { max-width: 100% !important; }
+      pre { white-space: pre-wrap; }
+      img { max-width: 100% !important; height: auto !important; }
+      table { overflow-wrap: anywhere; }
+      html.compact {
+        td, th { max-width: 100% !important; white-space: normal !important; }
+        table { width: 100% !important; table-layout: fixed !important; border-spacing: 0 !important; }
+        td, th { width: auto !important; padding-inline: min(2vw, 8px) !important; }
+        div, p, span, pre { max-width: 100% !important; white-space: normal !important; }
+        pre { white-space: pre-wrap !important; }
+        body { margin: 0 !important; padding: 12px !important; width: auto !important; }
+      }
+    </style>${body}`;
+  return { frame, remote };
 }
 
 function messageCard(message, expanded, toolbar) {
   const card = document.createElement('article');
-  const hasPlain = message.bodyPlain != null;
-  const hasHtml = message.bodyHtml != null;
+  const hasPlain = !!message.bodyPlain?.trim();
+  const hasHtml = !!message.bodyHtml?.trim();
   const snippet = message.bodyPlain?.trim() || (hasHtml ? 'HTML message' : 'No content');
   let html = !hasPlain && hasHtml;
   card.className = 'thread-card glass';
@@ -57,7 +138,30 @@ function messageCard(message, expanded, toolbar) {
   const [plainButton, htmlButton] = modes.children;
   const plain = document.createElement('div');
   plain.className = 'thread-plain';
-  plain.textContent = message.bodyPlain ?? 'No content';
+  let allowImages = false;
+  const text = hasPlain ? message.bodyPlain : 'No content';
+  let offset = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']{90,}/gi)) {
+    let url;
+    try { url = new URL(match[0]); } catch { continue; }
+    plain.append(text.slice(offset, match.index));
+    const link = document.createElement('button');
+    link.className = 'expand-url';
+    link.type = 'button';
+    const label = url.hostname + '/…';
+    link.textContent = label;
+    link.title = 'Show full address';
+    link.setAttribute('aria-expanded', 'false');
+    link.onclick = () => {
+      const show = link.getAttribute('aria-expanded') !== 'true';
+      link.textContent = show ? match[0] : label;
+      link.title = show ? 'Shorten address' : 'Show full address';
+      link.setAttribute('aria-expanded', String(show));
+    };
+    plain.append(link);
+    offset = match.index + match[0].length;
+  }
+  plain.append(text.slice(offset));
 
   // 正文格式存放在每张卡片的闭包中。主阅读区只把当前卡片的控件移至页眉。
   function activate() {
@@ -83,8 +187,21 @@ function messageCard(message, expanded, toolbar) {
     }
     plainButton.setAttribute('aria-pressed', String(hasPlain && !html));
     htmlButton.setAttribute('aria-pressed', String(html));
-    card.querySelector('.thread-plain, .thread-html')?.remove();
-    if (expanded) card.append(html ? mailFrame(message.bodyHtml) : plain);
+    card.querySelectorAll('.thread-plain, .thread-html, .image-notice').forEach(node => node.remove());
+    if (!expanded) return;
+    if (!html) return card.append(plain);
+    const { frame, remote } = mailFrame(message.bodyHtml, allowImages);
+    if (remote) {
+      const notice = document.createElement('div');
+      notice.className = 'image-notice';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = allowImages ? 'Hide images' : 'Load images';
+      button.onclick = () => { allowImages = !allowImages; draw(); };
+      notice.append(allowImages ? 'External images enabled.' : 'Loading images may notify the sender.', button);
+      card.append(notice);
+    }
+    card.append(frame);
   }
 
   toggle.onclick = () => {
