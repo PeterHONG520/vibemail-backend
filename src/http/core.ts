@@ -66,7 +66,7 @@ export type Context = {
   req: IncomingMessage; res: ServerResponse; url: URL; user: string; body: Record<string, unknown>;
 };
 export type Action = (ctx: Context) => Promise<unknown>;
-export function endpoint(routes: Record<string, Action>, protectedRoute = false) {
+export function endpoint(routes: Record<string, Action>, protectedRoute = false, multipartPost = false) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const requestId = randomUUID();
     let retryAllowed = true;
@@ -94,7 +94,7 @@ export function endpoint(routes: Record<string, Action>, protectedRoute = false)
       }
       const user = protectedRoute ? await authenticate(req.headers.authorization) : '';
       const url = new URL(req.url ?? '/', 'https://localhost');
-      const body = method === 'GET' ? {} : await json(req);
+      const body = method === 'GET' || (multipartPost && method === 'POST') ? {} : await json(req);
       if (method === 'GET' && (Number(req.headers['content-length']) || req.headers['transfer-encoding'])) fail();
       const result = await routes[method]({ req, res, url, user, body,
         disableRetry: () => { retryAllowed = false; },

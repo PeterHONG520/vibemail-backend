@@ -3728,6 +3728,94 @@
           }
         }
       ]
+    },
+    {
+      "name": "附件上传",
+      "item": [
+        {
+          "name": "正常路径",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/attachments",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null
+                }
+              ]
+            },
+            "description": "选择测试文件。大于 3 MB 时请用 Glass 分片上传。"
+          }
+        },
+        {
+          "name": "FILE_TOO_LARGE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/attachments",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null
+                },
+                {
+                  "key": "totalSize",
+                  "value": "25000001",
+                  "type": "text"
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "INVALID_ATTACHMENT",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/messages",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "请使用隔离测试账户及有效的前置凭证。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{recipient}}\",\n  \"subject\": \"测试邮件\",\n  \"body\": \"来自 VibeMail 的测试邮件\",\n  \"attachmentIds\": [\n    \"invalid\"\n  ]\n}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

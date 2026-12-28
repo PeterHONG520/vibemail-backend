@@ -250,3 +250,24 @@
     font-size: min(0.8125rem, 4vw);
   }
 }
+.attachment-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 140px;
+  overflow: auto;
+  flex: none;
+}
+.attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-width: 100%;
+}
+.attachment-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-chip.failed { color: #dc3545; border-color: currentColor; }
+.attachment-chip button { color: inherit; flex: none; }
+.attachment-chip button[hidden] { display: none; }

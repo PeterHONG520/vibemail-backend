@@ -50,7 +50,7 @@ export interface EmailProvider extends ProviderAuth {
   getMessage(userId: string, id: string): Promise<Message>;
   getThread(userId: string, threadId: string): Promise<Message[]>;
   sendMessage(userId: string, input: {
-    to: string; subject: string; body: string; threadId?: string;
+    to: string; subject: string; body: string; threadId?: string; attachmentIds?: string[];
   }): Promise<Message>;
   markAsRead(userId: string, id: string, isRead: boolean): Promise<void>;
   watch(userId: string): Promise<Subscription>;

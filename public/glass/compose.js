@@ -1,3 +1,4 @@
+import { uploads } from './lib/uploads.js';
 import { btn, esc, icon } from './ui.js';
 import { api } from './lib/api.js';
 import { cards } from './reader.js';
@@ -83,12 +84,14 @@ export function initCompose(ctx) {
           <label for="compose-subject">Subject</label><input id="compose-subject">
         </div>
         <textarea aria-label="Body" placeholder="Write your message…"></textarea>
+        <div class="attachment-tray"></div>
         ${reply && mail.messages?.length ? '<details><summary>Quoted conversation</summary></details>' : ''}
       </div>
       <footer>
         <button class="primary" data-action="send">${icon('send')}<span>Send</span></button>
         <button class="secondary" title="Drafts unavailable" disabled>Save draft</button>
-        <button class="icon" title="Attachments unavailable" aria-label="Attach" disabled>
+        <input type="file" multiple hidden>
+        <button class="icon" data-action="attach" title="Attach files" aria-label="Attach">
           ${icon('paperclip')}</button>
       </footer>`;
     active = dialog;
@@ -104,6 +107,11 @@ export function initCompose(ctx) {
     let lastRequest;
     let pending = false;
     let uncertain = false;
+    let delivered = false;
+    const files = uploads(dialog, message => {
+      send.disabled = pending || uncertain || files.blocked();
+      if (message && dialog.open) report(message);
+    });
 
     function renderChips() {
       to.hidden = Boolean(address);
@@ -167,7 +175,8 @@ export function initCompose(ctx) {
 
     function setPending(value) {
       pending = value;
-      send.disabled = pending || uncertain;
+      files.lock(pending || uncertain);
+      send.disabled = pending || uncertain || files.blocked();
       dismiss.disabled = retry.disabled = pending;
       to.readOnly = body.readOnly = pending || uncertain;
       subject.readOnly = reply || pending || uncertain;
@@ -179,7 +188,7 @@ export function initCompose(ctx) {
       if (pending) event.preventDefault();
     };
     send.onclick = retry.onclick = async () => {
-      if (pending || uncertain) return;
+      if (pending || uncertain || files.blocked()) return;
       commit();
       resetError();
       const bytes = new TextEncoder();
@@ -203,6 +212,7 @@ export function initCompose(ctx) {
       }
 
       const payload = { to: address, subject: subject.value, body: body.value };
+      if (files.ids().length) payload.attachmentIds = files.ids();
       if (reply) payload.threadId = mail.threadId;
       // 相同内容的手动重试沿用原键，避免网络中断后重复投递。
       const signature = JSON.stringify(payload);
@@ -210,7 +220,7 @@ export function initCompose(ctx) {
       setPending(true);
       let receipt;
       try {
-        receipt = await api('/api/v1/messages/send', {
+        receipt = await api('/api/v1/messages', {
           method: 'POST',
           headers: { 'Idempotency-Key': lastRequest.key },
           body: payload,
@@ -229,6 +239,7 @@ export function initCompose(ctx) {
       } finally {
         setPending(false);
       }
+      delivered = true;
       dialog.close();
       ctx.toast(receipt.syncStatus === 'pending' ? 'Message sent. Sync pending.' : 'Message sent.');
       try {
@@ -239,6 +250,7 @@ export function initCompose(ctx) {
     };
     dismiss.onclick = close;
     dialog.onclose = () => {
+      if (!delivered && !uncertain) files.clear();
       dialog.remove();
       if (active === dialog) active = null;
     };

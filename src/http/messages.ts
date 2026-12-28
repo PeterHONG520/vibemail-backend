@@ -44,11 +44,13 @@ export const list: Action = async ({ url, user }) => {
 export const send: Action = async ({ req, res, body, url, user }) => {
   const key = req.headers['idempotency-key'];
   if (typeof key !== 'string' || !/^[\w-]{16,128}$/.test(key)) fail('INVALID_IDEMPOTENCY_KEY');
-  const { to, subject, body: text, threadId } = body;
-  if (url.search || Object.keys(body).some(k => !['to', 'subject', 'body', 'threadId'].includes(k)) ||
+  const { to, subject, body: text, threadId, attachmentIds } = body;
+  if (url.search || Object.keys(body).some(k => !['to', 'subject', 'body', 'threadId', 'attachmentIds'].includes(k)) ||
       typeof to !== 'string' || typeof subject !== 'string' || typeof text !== 'string' ||
+      (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 20 ||
+        attachmentIds.some(id => typeof id !== 'string'))) ||
       (threadId !== undefined && typeof threadId !== 'string')) fail();
-  const result = await sendMessage(user, key, { to, subject, body: text, threadId });
+  const result = await sendMessage(user, key, { to, subject, body: text, threadId, attachmentIds });
   res.statusCode = result.syncStatus === 'stored' ? 201 : 202;
   return result;
 };

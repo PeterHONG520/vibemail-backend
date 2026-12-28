@@ -44,6 +44,7 @@ export async function api(path, { method = 'GET', headers, body, signal } = {}) 
     throw new ApiError(code || 'HTTP_ERROR', message || 'Request failed (' + response.status + ').',
       details?.retryable ?? response.status >= 500, details?.requestId);
   }
+  if (response.status === 204) return;
   if (!result || typeof result !== 'object') throw new ApiError('INVALID_RESPONSE', 'Invalid server response.');
   return result;
 }

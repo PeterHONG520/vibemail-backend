@@ -45,7 +45,13 @@ async function run(browser) {
       return route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' });
     }
     assert.equal(request.headers().authorization, 'Bearer glass-test');
-    if (pathname === '/api/v1/messages/send') {
+    if (pathname === '/api/v1/attachments') {
+      if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
+      assert.match(request.headers()['content-type'], /^multipart\/form-data; boundary=/);
+      assert(!request.postDataBuffer().includes('draftId'));
+      return route.fulfill({ status: 201, json: { attachmentId: 'test-id', size: 4 } });
+    }
+    if (pathname === '/api/v1/messages' && request.method() === 'POST') {
       sends.push(request);
       return route.fulfill({ status: 201, json: { id: 'sent', threadId: 't', syncStatus: 'stored' } });
     }
@@ -156,12 +162,26 @@ async function run(browser) {
   await el('#compose-to').fill('demo@example.com');
   await el('#compose-subject').fill('Hello');
   await el('textarea').fill('Hello');
-  await page.route('**/api/v1/messages/send', route => route.abort(), { times: 1 });
+  const attach = () => el('input[type=file]').setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+  const attached = () => page.locator('.attachment-chip small', { hasText: 'Attached' }).waitFor();
+  await attach();
+  await attached();
+  await click('[aria-label="Remove test.txt"]');
+  assert.equal(await count('.attachment-chip'), 0);
+  await page.route('**/api/v1/attachments', route => route.abort(), { times: 1 });
+  await attach();
+  await shown('.attachment-chip.failed');
+  assert(await el('[data-action=send]').isDisabled());
+  await click('.attachment-chip button');
+  await attached();
+  await page.route('**/api/v1/messages', route => route.abort(), { times: 1 });
   await click('[data-action=send]');
   await shown('.compose-error button');
 
   await click('.compose-error button');
   await page.locator('.compose-drawer').waitFor({ state: 'detached' });
+  assert.deepEqual(sends.at(-1).postDataJSON().attachmentIds, ['test-id']);
+  assert(!('draftId' in sends.at(-1).postDataJSON()));
   await click('#list [data-action=menu]');
   await click('#gear');
   await click('#logout');
