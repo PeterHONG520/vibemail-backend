@@ -1,5 +1,7 @@
 # VibeMail
 
+**简体中文** · [English](README.en.md)
+
 VibeMail 把 Gmail 邮件同步到 Supabase PostgreSQL。Glass 是浏览器里的邮箱界面，和 TypeScript 后端共用一个 Vercel 项目。登录后可以阅读会话、搜索已同步邮件、标记已读和星标、保存草稿、发送或回复带附件的邮件。
 
 **从这里开始**　已启动开发服务时，打开 [本地邮箱](http://localhost:3000/glass/)。根路径用于独立的登录和 Postman 换票流程，日常使用请从 `/glass/` 登录。
