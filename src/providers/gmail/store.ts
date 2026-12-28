@@ -26,6 +26,7 @@ export interface Account extends Tokens {
   google_id: string;
   refresh_token: string;
   history_id: string | null;
+  watch_expiry?: string | null;
 }
 
 export interface Store {
@@ -51,7 +52,7 @@ export function usersStore(): Store {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   const users = () => db.from('users');
-  const fields = 'id,google_id,access_token,refresh_token,token_expiry,history_id';
+  const fields = 'id,google_id,access_token,refresh_token,token_expiry,history_id,watch_expiry';
   return {
     async find(field, value) {
       const rows = await storage(users().select(fields).eq(field, value).limit(1).returns<Account[]>());

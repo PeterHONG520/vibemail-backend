@@ -19,7 +19,7 @@ async function fixture() {
   const store: Store = {
     async find(key, value) { return row?.[key] === value ? row : null; },
     async save(input) {
-      row = { id: 'internal', history_id: row?.history_id ?? null, ...input, refresh_token: input.refresh_token! };
+      row = { id: 'internal', watch_expiry: watchExpiry, history_id: row?.history_id ?? null, ...input, refresh_token: input.refresh_token! };
       return row;
     },
     async updateUserTokens(id, previous, tokens) {
@@ -170,4 +170,31 @@ test('nonce 不匹配时拒绝登录且不写入账户', async () => {
   }))).rejects.toMatchObject({ code: 'INVALID_IDENTITY' });
   expect(save).not.toHaveBeenCalled();
   expect(f.watch).not.toHaveBeenCalled();
+});
+
+test('示例 Pub/Sub 项目不能以 Google 上游故障报告', async () => {
+  const f = await fixture();
+  const previous = process.env.GOOGLE_PUBSUB_TOPIC;
+  try {
+    process.env.GOOGLE_PUBSUB_TOPIC = 'projects/your-project-id/topics/gmail-updates';
+    await expect(f.login()).rejects.toMatchObject({ code: 'OAUTH_CONFIG_ERROR' });
+    expect(f.watch).not.toHaveBeenCalled();
+  } finally {
+    process.env.GOOGLE_PUBSUB_TOPIC = previous;
+  }
+});
+
+test('本地重登复用有效 Watch，进入续订窗口仍重新注册', async () => {
+  const previous = process.env;
+  process.env = { ...previous, SUPABASE_URL: 'http://127.0.0.1:54321', FRONTEND_URL: 'http://localhost:3000' };
+  try {
+    const f = await fixture();
+    f.data.expiration = String(Date.now() + 3 * 86400000);
+    await f.login();
+    await f.login();
+    expect(f.watch).toHaveBeenCalledTimes(1);
+    await f.store.saveWatch('internal', new Date(Date.now() + 60000).toISOString(), null);
+    await f.login();
+    expect(f.watch).toHaveBeenCalledTimes(2);
+  } finally { process.env = previous; }
 });

@@ -372,7 +372,10 @@ byId('waves').innerHTML = Array.from(
     `<path d="M-30 ${240 + i * 9} C 280 ${260 - i * 3}, 340 ${720 + i * 2}, 720 450 S 1150 ${735 + i * 3}, 1470 ${660 - i * 9}"
    stroke="currentColor" stroke-opacity=".26" stroke-width=".9" fill="none"/>`,
 ).join('');
-if (session()) {
+// 本地 OAuth 回调登记在 localhost，流程 Cookie 和换票标记必须同源。
+if (location.origin === 'http://127.0.0.1:3000') {
+  location.replace('http://localhost:3000/glass/');
+} else if (session()) {
   splash.hidden = true;
   shell.hidden = false;
   stopInbox = subscribeInbox(scheduleInbox);

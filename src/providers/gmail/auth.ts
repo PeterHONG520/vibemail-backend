@@ -109,7 +109,11 @@ export class GmailAuth implements ProviderAuth {
       access_token: protect(id, 'access', tokens.access_token),
       token_expiry: new Date(tokens.expiry_date).toISOString(),
     });
-    await this.watch(row.id);
+    // 本地联调允许复用已注册的 Watch，避免每次重登都向外部主题发通知。
+    const reuseWatch = process.env.SUPABASE_URL === 'http://127.0.0.1:54321' &&
+      process.env.FRONTEND_URL === 'http://localhost:3000' &&
+      row.history_id && row.watch_expiry && Date.parse(row.watch_expiry) > Date.now() + 86_400_000;
+    if (!reuseWatch) await this.watch(row.id);
     return row.id;
   }
 
@@ -175,8 +179,13 @@ export class GmailAuth implements ProviderAuth {
 
 // 恢复流程已持有当前用户的客户端，避免嵌套获取同一用户的串行锁。
 export async function registerWatch(api: gmail_v1.Resource$Users): Promise<Subscription> {
+  const topicName = required('GOOGLE_PUBSUB_TOPIC').trim();
+  if (!/^projects\/[^/\s]+\/topics\/[^/\s]+$/.test(topicName) ||
+      topicName.startsWith('projects/your-project-id/')) {
+    throw new AuthError('OAUTH_CONFIG_ERROR');
+  }
   const { data } = await api.watch({
-    userId: 'me', requestBody: { topicName: required('GOOGLE_PUBSUB_TOPIC') },
+    userId: 'me', requestBody: { topicName },
   });
   const expiry = Number(data.expiration);
   if (!data.historyId || !/^\d+$/.test(data.historyId) || !Number.isSafeInteger(expiry) ||
