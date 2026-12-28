@@ -8,7 +8,7 @@
 
 **部署冲突**　[Vercel 公告](https://vercel.com/changelog/node-js-20-is-being-deprecated)规定自 2026-10-01 起弃用 Node.js 20 构建及函数。保留原定 20 作为兼容测试基线。建议审查批准后将部署运行时改为 Node.js 24，并在该版本重跑全部测试。未解决前不能宣称 Vercel 部署兼容。MVP 必须在 Vercel 生产环境上线。压测与完整监控系统不作为本期验收条件。
 
-**默认假设**　除用户已确认的范围外，下文路径细节、时限、字段约束、状态码、恢复策略与测试阈值均为可审查的工程默认值。一个 Google sub 对应一个独立用户和邮箱。同一浏览器可切换账户，每个 JWT 只代表一个账户。列表展示当前 INBOX 与本系统发送记录的并集，按消息去重。仅收到过的普通邮件离开 INBOX 后移出本地集合。系统发送记录继续保留，即使远端永久删除也只标为不可操作。搜索仅预留 GET /api/v1/messages/search。附件、转发、抄送、密送、HTML 发送、全邮箱历史导入均不在本期。
+**默认假设**　除用户已确认的范围外，下文路径细节、时限、字段约束、状态码、恢复策略与测试阈值均为可审查的工程默认值。一个 Google sub 对应一个独立用户和邮箱。同一浏览器可切换账户，每个 JWT 只代表一个账户。列表展示当前 INBOX 与本系统发送记录的并集，按消息去重。仅收到过的普通邮件离开 INBOX 后移出本地集合。系统发送记录继续保留，即使远端永久删除也只标为不可操作。搜索仅预留 GET /api/v1/messages/search。转发、抄送、密送、HTML 发送、全邮箱历史导入均不在本期。
 
 ## 2. HTTP 与身份约定
 
@@ -80,7 +80,7 @@ state 消费后的错误均 retryable=false，需重新发起登录，包括存�
 
 nextCursor 为 string 或 null，非空当且仅当 hasMore 为 true。永不返回正文、令牌、内部用户 ID。400 INVALID_CURSOR 表示游标损坏、签名错误、跨用户或过滤条件改变。其余参数非法返回 400 INVALID_REQUEST。
 
-### 3.3 POST /api/v1/messages/send
+### 3.3 POST /api/v1/messages（兼容 /api/v1/messages/send）
 
 要求 Idempotency-Key 请求头，16–128 个 ASCII 字母、数字、下划线或连字符。JSON 请求如下。
 
@@ -88,7 +88,7 @@ nextCursor 为 string 或 null，非空当且仅当 hasMore 为 true。永不返
 {"to":"lee@example.com","subject":"周报","body":"请查收。","threadId":"18aaa"}
 ```
 
-to 为单个有效邮箱地址字符串，禁止地址列表。subject 为 1–998 个 UTF-8 字节的字符串，body 为非空纯文本字符串，最多 512 KiB。三者均必填且不能全为空白。拒绝头字段换行注入。仅 threadId 可省略，省略表示新邮件。发件人来自授权账户。生成符合邮件标准的 UTF-8 text/plain MIME，Base64URL 编码后提交 Gmail。正文即使含标签也按纯文本处理。
+to 为单个有效邮箱地址字符串，禁止地址列表。subject 为 1–998 个 UTF-8 字节的字符串，body 为非空纯文本字符串，最多 512 KiB。三者均必填且不能全为空白。拒绝头字段换行注入。threadId 和 attachmentIds 均可省略，省略表示新邮件。发件人来自授权账户。生成符合邮件标准的 UTF-8 text/plain MIME，Base64URL 编码后提交 Gmail。正文即使含标签也按纯文本处理。
 
 指定 threadId 时仅访问本人 Gmail 会话，按时间取最新可用父邮件。依照 [Gmail 会话要求](https://developers.google.com/workspace/gmail/api/guides/threads) 传入 threadId，要求主题匹配，以父邮件 Message-ID 设置 In-Reply-To，将其追加到父邮件 References。缺少必要头或主题不符时拒绝发送。以 Gmail 返回的实际 ID 为准。
 
@@ -132,6 +132,18 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 - **POST /api/v1/oauth/token** 请求为 {"code":"一次性票据"}，必须携带原流程 Cookie 并通过前端 Origin 校验。票据使用 32 字节安全随机数，服务端仅存摘要，绑定用户、登录流程与浏览器，60 秒失效。校验和消费须原子完成，并发请求最多一份成功。200 返回 {"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":36000000}，前两项为字符串，末项为整数秒。消费后清除 Cookie，前端立即清理 URL。400 INVALID_EXCHANGE_CODE 覆盖未知、过期及重放，403 FLOW_MISMATCH 覆盖来源或流程不符。不得返回 Google 令牌。
 - **POST /api/v1/webhooks/gmail** 使用 [Pub/Sub 推送身份验证](https://cloud.google.com/pubsub/docs/authenticate-push-subscriptions)。独立校验 Bearer Google OIDC 签名、发行者、有效期、精确 audience、已验证服务账户邮箱白名单及订阅全名，拒绝业务 JWT。JSON 必含 subscription 字符串和 message 对象，后者含 messageId、data 字符串。data 按 Base64URL 解码为含 emailAddress 和 historyId 的 JSON，historyId 无损转为十进制字符串。仅按已验证且唯一的邮箱映射用户。持久化去重任务后返回 204 空正文，重复通知或已解绑邮箱也返回 204。400 INVALID_NOTIFICATION 表示格式错误，401 INVALID_PUSH_TOKEN 表示身份无效，403 UNTRUSTED_PUSH_SOURCE 表示来源不符，503 STORAGE_UNAVAILABLE 不确认投递，等待重试。
 - **GET /api/cron/renew-watch** 是仅供 Vercel Cron 调用的运维路由，不接受客户端 JWT。要求 `Authorization: Bearer <CRON_SECRET>`，缺失或不匹配时返回统一错误信封 `401 INVALID_TOKEN`。Vercel 计划为 `0 6 * * *`（UTC）。每次查询 `watch_expiry` 早于当前时间加 24 小时的用户，逐户用其已保存的 Gmail 授权调用 `users.watch` 和 `GOOGLE_PUBSUB_TOPIC`，成功后更新 `watch_expiry`，保留 `history_id`；单户失败不得阻止其他用户处理，存在失败时返回 `502 GMAIL_UNAVAILABLE`，以便运维发现并在下次计划重试。Gmail `users.watch` 响应只有 `historyId` 和 `expiration`，不含 resource ID，因此不得伪造或清空 `watch_resource_id`。
+
+### 4.11 POST /api/v1/attachments
+
+要求业务 Bearer JWT。multipart/form-data 中只允许一个二进制字段 file，文件名不含路径或控制字符。非空文件及单封邮件附件合计均不得超过 25 MB（25,000,000 字节）。服务端使用当前用户的 Gmail drafts API 暂存，返回 201 和 `{attachmentId: string, filename: string, mimeType: string, size: number}`。size 是原始字节数。标识绑定账户及不可变的草稿消息版本，客户端不得设置 draftId。
+
+为兼容 Vercel 请求体限制，超过 3,000,000 字节时依次 POST 同名同类型文件切片，携带文本字段 totalSize 和 offset（十进制字节数，从 0 起），后续片还须携带上次 202 返回的 uploadId。每片至多 3,000,000 字节，非末片须满额。202 返回 `{uploadId, offset}`，offset 指下一片起点。最后一片返回 201。标识仅用于当前账户，不记录到日志。移除时使用 DELETE /api/v1/attachments，JSON 仅含 attachmentId，可传未完成的 uploadId 清理分片。成功返回 204。仅清理确认未被用户编辑的临时草稿，网络中断时可能需要用户手工清理。
+
+§3.3 可附加 attachmentIds（最多 20 个不重复的已完成标识），参与幂等摘要。服务端取回附件并组装 multipart/mixed，发送成功后清理临时草稿。相同幂等键重放已完成结果不再读取附件。400 INVALID_REQUEST 表示格式错误，400 INVALID_ATTACHMENT 表示标识无效、已编辑、缺失或不属于当前账户，413 FILE_TOO_LARGE 表示文件或总量超限，415 UNSUPPORTED_MEDIA_TYPE 表示上传格式不符。沿用公共认证、上游错误和重试规则。
+
+### 4.12 GET /api/v1/realtime
+
+同源 Bearer JWT，禁止查询参数。服务端以 Supabase Realtime 订阅 messages 的 INSERT，仅为本人 INBOX 发布 SSE 通知。200 text/event-stream 发送 ready 和 inbox，浏览器通过 §3.2 重新读取数据。订阅不可用时返回 503 STORAGE_UNAVAILABLE。会话过期后清除本地 JWT 并回到登录页。
 
 ## 5. 已存消息的完整逻辑模型
 
@@ -211,3 +223,11 @@ id 为本账户已存 Gmail Message ID。无查询参数。JSON 仅含必填布�
 - [ ] S2-05 核实运行时兼容性决议及目标环境构建结果，最终版本重新通过全部 S1 和 S2 用例，确认无跳过、无未解决的隔离或数据一致性故障。
 
 **完成判定**　AC-01 至 AC-09 全部通过，且上述顺序证据、Mock 单元测试、HTTP 集成测试、真实 Gmail 端到端结果和 Supabase 多用户隔离证据全部齐备且通过，方可认定 MVP 完成。文档交付本身不代表实现或验收通过。
+
+## 追加接口 · GET /api/v1/threads/{threadId}
+
+要求 Bearer 业务 JWT，无请求体。threadId 为非空 Gmail 会话 ID（英数、下划线或连字符）。仅从 Supabase 读取当前账户已经同步的同会话邮件。只接受 §3.2 的 limit、cursor，排序及分页规则与 §3.2 相同，游标独立绑定当前账户和会话。
+
+**200** 返回 `{ messages, nextCursor, hasMore }`，每条消息在 §3.2 全部列表字段基础上增加 `bodyPlain: string | null` 和 `bodyHtml: string | null`。纯文本优先，仅当其为 null 时自动回退至隔离的 HTML 视图。不得将 HTML 直接插入主页面。
+
+沿用统一错误信封及认证错误。400 INVALID_REQUEST 表示参数错误，400 INVALID_CURSOR 表示游标无效或绑定不符，404 THREAD_NOT_FOUND 表示首屏无可见邮件（含跨账户），503 STORAGE_UNAVAILABLE 表示存储不可用。
